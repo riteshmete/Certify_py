@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Certify</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <form action="/save" method="post" enctype="multipart/form-data">
+        <h1>Certify</h1>
+        <p>Upload a template and a CSV, then click the preview where the name should go.</p>
+
+        <label>Template <input type="file" name="template" id="template"></label>
+        <div id="preview" hidden>
+            <img id="image" alt="Certificate template preview">
+            <span id="dot" hidden></span>
+        </div>
+
+        <label>CSV <input type="file" name="csv"></label>
+        <label>X Coordinate <input type="number" name="nameX" id="nameX" value="0"></label>
+        <label>Y Coordinate <input type="number" name="nameY" id="nameY" value="0"></label>
+        <label>Font Size <input type="number" name="fontSize" value="0"></label>
+
+        <button>Generate Certificates</button>
+    </form>
+    <script src="/static/script.js"></script>
+</body>
+</html>
