@@ -27,7 +27,7 @@ get("image").onclick = (event) => {
     );
 };
 
-// Ask the server, which asks Claude, where the name should go.
+// Ask the server, which asks Gemini, where the name should go.
 get("detect").onclick = async () => {
     get("status").textContent = "Detecting...";
     const form = new FormData();
@@ -42,4 +42,24 @@ get("detect").onclick = async () => {
     } catch (error) {
         get("status").textContent = error.message;
     }
+};
+
+// A new CSV means the checked names are out of date.
+get("csv").onchange = () => {
+    get("check").hidden = !get("csv").files[0];
+    get("namesBox").hidden = true;
+    get("names").value = "";
+};
+
+// Show the names that will go on the certificates. Generate uses whatever is in the box.
+get("check").onclick = async () => {
+    get("check").textContent = "Checking...";
+    const form = new FormData();
+    form.append("csv", get("csv").files[0]);
+    const response = await fetch("/names", { method: "POST", body: form });
+    const result = await response.json();
+    get("check").textContent = "Check names";
+    if (!response.ok) return alert(result.detail);
+    get("names").value = result.names.join("\n");
+    get("namesBox").hidden = false;
 };

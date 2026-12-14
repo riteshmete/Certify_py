@@ -21,7 +21,7 @@ h1, p { text-align: center; }
 
 label { display: block; margin: 15px 0; }
 
-input {
+input, textarea {
     width: 100%;
     margin-top: 5px;
     padding: 10px;
@@ -44,7 +44,7 @@ button {
 
 #preview { position: relative; }
 
-#detect { margin-top: 10px; background: #1d1d1f; }
+#detect, #check { margin-top: 10px; background: #1d1d1f; }
 
 #status { color: #6e6e73; }
 

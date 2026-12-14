@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import ai, certificates
+from app import ai
 from app.main import app
 
 client = TestClient(app)
@@ -117,9 +117,6 @@ def zip_names(response):
     return zipfile.ZipFile(io.BytesIO(response.content)).namelist()
 
 
-@pytest.fixture(autouse=True)
-def output_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(certificates, "OUTPUT_DIR", tmp_path / "out")
 
 
 def test_save_uses_groq_names(fake_groq):

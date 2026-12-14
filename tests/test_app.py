@@ -1,19 +1,16 @@
 import io
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import certificates
 from app.main import app
 
 client = TestClient(app)
 
 
-@pytest.fixture(autouse=True)
-def output_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(certificates, "OUTPUT_DIR", tmp_path / "out")
 
 
 def png():
@@ -48,7 +45,8 @@ def test_generates_centred_certificates_zip():
 
     image = Image.open(archive.open("Aarav_Sharma_Certificate.png")).convert("L")
     assert image.size == (800, 600)
-    left, top, right, bottom = image.point(lambda p: 255 - p).getbbox()
+    name_area = image.crop((0, 0, 800, 400))  # leave out the QR code in the bottom-right corner
+    left, top, right, bottom = name_area.point(lambda p: 255 - p).getbbox()
     assert abs((left + right) / 2 - 400) <= 3
     assert abs((top + bottom) / 2 - 300) <= 5
 
@@ -79,3 +77,54 @@ def test_home_redirects_to_form():
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307
     assert response.headers["location"] == "/view"
+
+
+def test_names_lists_the_csv_names():
+    response = client.post("/names", files={"csv": ("n.csv", b"Name\nAarav Sharma\nPriya Patil\n")})
+    assert response.json() == {"names": ["Aarav Sharma", "Priya Patil"]}
+
+
+def test_save_uses_checked_names_instead_of_csv():
+    response = save(names="Kunal More\n\n  Neha Joshi  \n")
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.namelist() == ["Kunal_More_Certificate.png", "Neha_Joshi_Certificate.png"]
+
+
+def test_same_names_get_numbered_files():
+    response = save(names="Priya Patil\nPriya Patil\nPriya Patil\n")
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.namelist() == [
+        "Priya_Patil_Certificate.png",
+        "Priya_Patil_2_Certificate.png",
+        "Priya_Patil_3_Certificate.png",
+    ]
+
+
+def test_nothing_is_saved_on_disk():
+    save()
+    assert not Path("certificate_output").exists()
+
+
+def test_certificates_get_an_id_qr_code_and_verify_page(fake_database):
+    response = save(names="Priya Patil\n")
+    image = Image.open(zipfile.ZipFile(io.BytesIO(response.content)).open("Priya_Patil_Certificate.png"))
+    # The QR code sits in the bottom-right corner of the 800x600 test template.
+    corner = image.convert("L").crop((600, 400, 800, 600))
+    assert corner.getextrema()[0] < 50  # it has dark QR squares
+
+    (certificate_id,) = fake_database  # the one ID that was saved
+    page = client.get(f"/verify/{certificate_id.lower()}")
+    assert "Genuine certificate" in page.text and "Priya Patil" in page.text
+    assert "Not found" in client.get("/verify/NOSUCHID").text
+
+
+def test_save_reports_mysql_problems(monkeypatch):
+    from app import database
+
+    def broken(pairs):
+        raise database.DatabaseError("Access denied")
+
+    monkeypatch.setattr(database, "save_certificates", broken)
+    response = save()
+    assert response.status_code == 503
+    assert "MYSQL_" in response.json()["detail"]

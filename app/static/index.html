@@ -19,7 +19,11 @@
         <button type="button" id="detect" hidden>Detect name position with AI</button>
         <p id="status"></p>
 
-        <label>CSV <input type="file" name="csv"></label>
+        <label>CSV <input type="file" name="csv" id="csv"></label>
+        <button type="button" id="check" hidden>Check names</button>
+        <label id="namesBox" hidden>Names (one per line, edit if needed)
+            <textarea name="names" id="names" rows="8"></textarea>
+        </label>
         <label>X Coordinate <input type="number" name="nameX" id="nameX" value="0"></label>
         <label>Y Coordinate <input type="number" name="nameY" id="nameY" value="0"></label>
         <label>Font Size <input type="number" name="fontSize" id="fontSize" value="0"></label>

@@ -70,7 +70,8 @@ Return the full name of every person, in the order they appear, as JSON: {"names
 - Find the column that holds names, even if it is not the first column.
 - Write each name with normal capitals, for example "priya PATIL" becomes "Priya Patil".
 - Remove titles such as Mr, Mrs, Dr. Join first and last name columns if they are separate.
-- Skip the header, blank rows and rows with no name. List each person only once.
+- Skip the header, blank rows and rows with no name.
+- Keep every person, even if the same name appears twice: they may be different people.
 - Do not change the spelling of any name.
 
 CSV:
