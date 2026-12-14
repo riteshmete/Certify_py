@@ -44,6 +44,10 @@ button {
 
 #preview { position: relative; }
 
+#detect { margin-top: 10px; background: #1d1d1f; }
+
+#status { color: #6e6e73; }
+
 #image { display: block; width: 100%; cursor: crosshair; }
 
 #dot {
@@ -56,3 +60,5 @@ button {
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
+
+[hidden] { display: none !important; }

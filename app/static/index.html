@@ -16,11 +16,13 @@
             <img id="image" alt="Certificate template preview">
             <span id="dot" hidden></span>
         </div>
+        <button type="button" id="detect" hidden>Detect name position with AI</button>
+        <p id="status"></p>
 
         <label>CSV <input type="file" name="csv"></label>
         <label>X Coordinate <input type="number" name="nameX" id="nameX" value="0"></label>
         <label>Y Coordinate <input type="number" name="nameY" id="nameY" value="0"></label>
-        <label>Font Size <input type="number" name="fontSize" value="0"></label>
+        <label>Font Size <input type="number" name="fontSize" id="fontSize" value="0"></label>
 
         <button>Generate Certificates</button>
     </form>

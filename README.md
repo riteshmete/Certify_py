@@ -6,7 +6,7 @@ certificate per person as `certificates.zip`.
 
 ## Technology
 
-Python 3.10+, FastAPI, Uvicorn, Pillow, and plain HTML/CSS/JavaScript.
+Python 3.10+, FastAPI, Uvicorn, Pillow, Gemini and Groq for the optional AI features, and plain HTML/CSS/JavaScript.
 
 ## Setup
 
@@ -23,10 +23,32 @@ python -m venv .venv
 
 Open http://localhost:8080/view
 
+## AI features (optional)
+
+Put your keys in a `.env` file in the project folder (it is not committed to Git):
+
+```text
+GEMINI_API_KEY=your-gemini-key
+GROQ_API_KEY=your-groq-key
+```
+
+Get them free at https://aistudio.google.com/apikey and https://console.groq.com/keys.
+Restart the app after changing `.env`.
+
+- **Detect name position (Gemini):** after choosing a template, click
+  **Detect name position with AI**. Gemini fills in X, Y and the font size; click
+  the preview to adjust. Only the template image is sent.
+- **Clean up names (Groq):** when generating, Groq finds the name column, fixes
+  capitals, removes titles, blank rows and duplicates, and joins first/last name
+  columns. Names that aren't in the CSV are dropped, so it can't invent anyone.
+  This sends the CSV to Groq. Without a key, or if Groq fails, the first column is used.
+
+Without the keys, everything else works as before.
+
 ## CSV format
 
-The first row is a header. The first column of each following row is the name.
-Quoted fields and commas inside a name are not supported.
+Without Groq, the first row is a header and the first column of each following
+row is the name. Quoted fields and commas inside a name are not supported.
 
 ```csv
 Name
@@ -51,11 +73,15 @@ Generated files are also kept in `certificate_output/`.
 
 ```text
 app/
-  main.py            web app: /view, /save, input checks
+  main.py            web app: /view, /save, /detect, input checks
   certificates.py    CSV, images, ZIP
+  ai.py              Gemini name detection, Groq name cleanup
   static/
     index.html
     style.css
     script.js
-tests/test_app.py
+tests/
+  test_app.py
+  test_ai.py         uses simulated AI, so it costs nothing
+  conftest.py
 ```

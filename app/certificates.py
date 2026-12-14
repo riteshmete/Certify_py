@@ -15,9 +15,9 @@ class CertificateError(Exception):
     """The uploaded files cannot be turned into certificates."""
 
 
-def read_names(csv: BinaryIO) -> list[str]:
+def read_names(csv_text: str) -> list[str]:
     """Return the first column of every non-empty row after the header."""
-    lines = csv.read().decode("utf-8", errors="replace").splitlines()
+    lines = csv_text.splitlines()
     names = (line.split(",")[0].strip() for line in lines[1:])
     return [name for name in names if name]
 
@@ -62,14 +62,10 @@ def create_certificate(
 
 
 def generate_certificates(
-    template_file: BinaryIO, csv_file: BinaryIO, x: int, y: int, font_size: int
+    template_file: BinaryIO, names: list[str], x: int, y: int, font_size: int
 ) -> Path:
     """Create one certificate per name and return the path of the ZIP."""
     template = load_template(template_file)
-    names = read_names(csv_file)
-    if not names:
-        raise CertificateError("CSV contains no student names.")
-
     font = load_font(font_size)
     OUTPUT_DIR.mkdir(exist_ok=True)
 
