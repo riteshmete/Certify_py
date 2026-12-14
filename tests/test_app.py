@@ -73,3 +73,9 @@ def test_rejects_bad_input(fields, message):
 
 def test_rejects_upload_over_50_mb():
     assert save(template=b"0" * (50 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_home_redirects_to_form():
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/view"

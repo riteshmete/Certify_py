@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import ai
@@ -21,6 +21,11 @@ async def limit_request_size(request: Request, call_next):
     if content_length.isdigit() and int(content_length) > MAX_REQUEST_SIZE:
         return JSONResponse({"detail": "Upload exceeds the 50 MB limit."}, status_code=413)
     return await call_next(request)
+
+
+@app.get("/")
+def home():
+    return RedirectResponse("/view")
 
 
 @app.get("/view")
