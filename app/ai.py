@@ -1,5 +1,6 @@
-"""AI helpers: Gemini finds where the name goes, Groq cleans up the names in a CSV."""
+"""AI helpers: Gemini finds where the name goes, Groq cleans up names and drafts the email."""
 
+import csv
 import io
 import json
 from pathlib import Path
@@ -65,9 +66,12 @@ def detect_name_position(image: Image.Image) -> dict | None:
 
 # ---------- Groq: clean up the names in a CSV ----------
 
-CLEAN_PROMPT = """Below is a CSV file of people who should get a certificate.
-Return the full name of every person, in the order they appear, as JSON: {"names": ["...", "..."]}
-- Find the column that holds names, even if it is not the first column.
+GROQ_MODEL = "openai/gpt-oss-120b"
+
+CLEAN_PROMPT = """Below is a CSV file of people who should get a certificate. The first column is a row number.
+Return the full name of every person, with their row number, as JSON:
+{"people": [{"row": 1, "name": "..."}, {"row": 2, "name": "..."}]}
+- Find the column that holds names, even if it is not the first one after the row number.
 - Write each name with normal capitals, for example "priya PATIL" becomes "Priya Patil".
 - Remove titles such as Mr, Mrs, Dr. Join first and last name columns if they are separate.
 - Skip the header, blank rows and rows with no name.
@@ -78,15 +82,59 @@ CSV:
 """
 
 
-def clean_names(csv_text: str) -> list[str]:
-    """Ask Groq for a clean list of names from the CSV."""
+def ask_groq(prompt: str) -> dict:
     response = Groq().chat.completions.create(
-        model="openai/gpt-oss-120b",
+        model=GROQ_MODEL,
         response_format={"type": "json_object"},
-        messages=[{"role": "user", "content": CLEAN_PROMPT + csv_text}],
+        messages=[{"role": "user", "content": prompt}],
     )
-    names = json.loads(response.choices[0].message.content)["names"]
+    return json.loads(response.choices[0].message.content)
 
-    # Safety check: keep only names whose words really are in the CSV, so the AI can't invent one.
-    text = csv_text.lower()
-    return [name for name in names if all(word.lower() in text for word in name.split())]
+
+def clean_names(rows: list[list[str]]) -> dict[int, str]:
+    """Ask Groq for clean names from the CSV's rows, as {row number: name}."""
+    csv_text = io.StringIO()
+    csv.writer(csv_text).writerows([number, *row] for number, row in enumerate(rows))
+    people = ask_groq(CLEAN_PROMPT + csv_text.getvalue())["people"]
+
+    # Safety check: keep only names whose words really are in that row, so the AI can't
+    # invent a name or give someone a name (and so a certificate) from another row.
+    names = {}
+    for person in people:
+        number, name = int(person["row"]), " ".join(person["name"].split())
+        if name and 0 <= number < len(rows):
+            text = " ".join(rows[number]).lower()
+            if all(word.lower() in text for word in name.split()):
+                names[number] = name
+    return names
+
+
+# ---------- Groq: draft the email ----------
+
+DRAFT_PROMPT = """Write a short email that goes out with a certificate attached.
+The same email is sent to everyone, so write {name} where the person's name goes.
+Return JSON: {"subject": "...", "message": "..."}
+- Start the message with a greeting that uses {name}. Use no other placeholder.
+- Write 2 to 4 sentences in plain text, then a sign-off from the organisers.
+- Say that the certificate is attached.
+- Use only the details below. Do not invent dates, results, names or links.
+
+"""
+
+
+def draft_email(event: str, tone: str) -> dict[str, str]:
+    """Ask Groq for the email's subject and message."""
+    draft = ask_groq(DRAFT_PROMPT + json.dumps({"event": event, "tone": tone}, ensure_ascii=False))
+    subject, message = draft["subject"].strip(), draft["message"].strip()
+    if not subject or "{name}" not in message:
+        raise ValueError("The draft has no subject or no {name}.")
+    return {"subject": subject, "message": message}
+
+
+def default_email(event: str) -> dict[str, str]:
+    """The email to start from when Groq isn't available."""
+    return {
+        "subject": f"Your certificate for {event}",
+        "message": f"Hi {{name}},\n\nThank you for taking part in {event}. "
+                   "Your certificate is attached.\n\nBest wishes,\nThe organisers",
+    }

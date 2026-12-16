@@ -28,6 +28,11 @@ def connect():
         "CREATE TABLE IF NOT EXISTS certificates ("
         " id CHAR(8) PRIMARY KEY, name VARCHAR(255) NOT NULL, issued DATE NOT NULL)"
     )
+    cursor.execute(
+        "CREATE TABLE IF NOT EXISTS emails ("
+        " certificate_id CHAR(8) PRIMARY KEY, email VARCHAR(320) NOT NULL,"
+        " status VARCHAR(10) NOT NULL, updated DATETIME NOT NULL)"
+    )
     return connection
 
 
@@ -36,6 +41,17 @@ def save_certificates(certificates: list[tuple[str, str]]) -> None:
     connection = connect()
     rows = [(certificate_id, name, date.today()) for certificate_id, name in certificates]
     connection.cursor().executemany("INSERT INTO certificates (id, name, issued) VALUES (%s, %s, %s)", rows)
+    connection.commit()
+    connection.close()
+
+
+def save_email(certificate_id: str, email: str, status: str) -> None:
+    """Record whether the certificate's email was "sent" or "failed"."""
+    connection = connect()
+    connection.cursor().execute(
+        "REPLACE INTO emails (certificate_id, email, status, updated) VALUES (%s, %s, %s, NOW())",
+        (certificate_id, email, status),
+    )
     connection.commit()
     connection.close()
 

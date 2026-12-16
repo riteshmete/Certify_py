@@ -9,12 +9,26 @@ def no_real_ai(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_email(monkeypatch):
+    """Tests never connect to Gmail unless a test puts in a fake."""
+    from app import mailer
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("A test tried to connect to Gmail.")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", blocked)
+    for key in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "SEND_PASSWORD", "SITE_URL"):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def fake_database(monkeypatch):
     """Tests keep certificate IDs in a dictionary instead of MySQL."""
     from app import database
 
     saved = {}
     monkeypatch.setattr(database, "save_certificates", lambda pairs: saved.update(pairs))
+    monkeypatch.setattr(database, "save_email", lambda *row: None)
     monkeypatch.setattr(database, "find_certificate", lambda certificate_id: (
         (saved[certificate_id], "2026-12-14") if certificate_id in saved else None
     ))

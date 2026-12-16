@@ -83,25 +83,67 @@ def test_detect_without_key_or_template():
 
 @pytest.fixture
 def fake_groq(monkeypatch):
-    """Make Groq answer with the given names."""
+    """Make Groq answer with the given JSON; return the list of prompts it got."""
+    prompts = []
 
-    def install(names=None, error=None):
+    def install(answer=None, error=None):
         def create(**request):
+            prompts.append(request["messages"][0]["content"])
             if error:
                 raise error
-            message = SimpleNamespace(content=json.dumps({"names": names}))
+            message = SimpleNamespace(content=json.dumps(answer))
             return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
         fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
         monkeypatch.setattr(ai, "Groq", lambda: fake)
         monkeypatch.setenv("GROQ_API_KEY", "test")
+        return prompts
 
     return install
 
 
-def test_clean_names_drops_names_not_in_the_csv(fake_groq):
-    fake_groq(["Priya Patil", "Rohan Pawar", "Invented Person"])
-    assert ai.clean_names("Name\nPATIL, priya\nMr. rohan pawar\n") == ["Priya Patil", "Rohan Pawar"]
+def named(**rows):
+    """Groq's answer for names, for example named(r1="Priya Patil")."""
+    return {"people": [{"row": int(row[1:]), "name": name} for row, name in rows.items()]}
+
+
+def test_clean_names_drops_names_not_in_their_row(fake_groq):
+    fake_groq(named(r1="Priya Patil", r2="Rohan Pawar", r3="Priya Patil", r9="Rohan Pawar"))
+    rows = [["Name"], ["PATIL", "priya"], ["Mr. rohan pawar"], ["neha joshi"]]
+    assert ai.clean_names(rows) == {1: "Priya Patil", 2: "Rohan Pawar"}
+
+
+def test_people_keep_their_own_email_and_groq_never_sees_it(fake_groq):
+    # Groq answers out of order and skips the blank name.
+    prompts = fake_groq(named(r4="Neha Joshi", r1="Aarav Sharma", r3="Priya Patil"))
+    csv = "Email,Student\na@x.com,aarav SHARMA\nnobody@x.com,\np@x.com,PRIYA patil\nbad@,neha joshi\n"
+    response = client.post("/people", files={"csv": ("n.csv", csv)})
+    assert response.json()["people"] == [
+        {"name": "Aarav Sharma", "email": "a@x.com"},
+        {"name": "Priya Patil", "email": "p@x.com"},
+        {"name": "Neha Joshi", "email": "bad@"},
+    ]
+    assert "@" not in prompts[0]
+
+
+def test_draft_uses_groq(fake_groq):
+    prompts = fake_groq({"subject": "Well done", "message": "Hi {name}, it is attached."})
+    draft = client.post("/draft", data={"event": "Python Workshop", "tone": "formal"}).json()
+    assert draft == {"subject": "Well done", "message": "Hi {name}, it is attached.", "ai": True}
+    assert "Python Workshop" in prompts[0] and "formal" in prompts[0]
+
+
+@pytest.mark.parametrize("groq", [
+    {"error": RuntimeError("Groq is down")},
+    {"answer": {"subject": "Hi", "message": "No placeholder"}},
+    None,
+])
+def test_draft_falls_back_to_a_plain_email(fake_groq, groq):
+    if groq:
+        fake_groq(**groq)
+    draft = client.post("/draft", data={"event": "Python Workshop"}).json()
+    assert draft["ai"] is False
+    assert "{name}" in draft["message"] and "Python Workshop" in draft["subject"]
 
 
 def save_with_csv(csv_text):
@@ -120,7 +162,7 @@ def zip_names(response):
 
 
 def test_save_uses_groq_names(fake_groq):
-    fake_groq(["Aarav Sharma", "Priya Patil"])
+    fake_groq(named(r1="Aarav Sharma", r2="Priya Patil"))
     response = save_with_csv("Roll,Student\n1,aarav SHARMA\n2,PRIYA patil\n")
     assert zip_names(response) == ["Aarav_Sharma_Certificate.png", "Priya_Patil_Certificate.png"]
 

@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 from pathlib import Path
 
@@ -26,6 +27,10 @@ def save(template=None, csv=b"Name\nAarav Sharma\n\nPriya Patil,extra\n", **fiel
         "csv": ("n.csv", csv),
     }
     return client.post("/save", data=data, files=files)
+
+
+def people(*names):
+    return json.dumps([{"name": name} for name in names])
 
 
 def test_page_and_static_files():
@@ -79,19 +84,21 @@ def test_home_redirects_to_form():
     assert response.headers["location"] == "/view"
 
 
-def test_names_lists_the_csv_names():
-    response = client.post("/names", files={"csv": ("n.csv", b"Name\nAarav Sharma\nPriya Patil\n")})
-    assert response.json() == {"names": ["Aarav Sharma", "Priya Patil"]}
+def test_people_lists_the_csv_names():
+    response = client.post("/people", files={"csv": ("n.csv", b"Name\nAarav Sharma\nPriya Patil\n")})
+    assert response.json() == {
+        "people": [{"name": "Aarav Sharma", "email": ""}, {"name": "Priya Patil", "email": ""}]
+    }
 
 
 def test_save_uses_checked_names_instead_of_csv():
-    response = save(names="Kunal More\n\n  Neha Joshi  \n")
+    response = save(people=people("Kunal More", "", "  Neha Joshi  "))
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert archive.namelist() == ["Kunal_More_Certificate.png", "Neha_Joshi_Certificate.png"]
 
 
 def test_same_names_get_numbered_files():
-    response = save(names="Priya Patil\nPriya Patil\nPriya Patil\n")
+    response = save(people=people("Priya Patil", "Priya Patil", "Priya Patil"))
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert archive.namelist() == [
         "Priya_Patil_Certificate.png",
@@ -106,7 +113,7 @@ def test_nothing_is_saved_on_disk():
 
 
 def test_certificates_get_an_id_qr_code_and_verify_page(fake_database):
-    response = save(names="Priya Patil\n")
+    response = save(people=people("Priya Patil"))
     image = Image.open(zipfile.ZipFile(io.BytesIO(response.content)).open("Priya_Patil_Certificate.png"))
     # The QR code sits in the bottom-right corner of the 800x600 test template.
     corner = image.convert("L").crop((600, 400, 800, 600))

@@ -2,12 +2,14 @@ import io
 import re
 import secrets
 import zipfile
+from dataclasses import dataclass, field
 from typing import BinaryIO
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
 
 from app import database
+from app.people import Person
 
 # Arial Bold on Windows and macOS; Liberation Sans is its Linux equivalent.
 FONT_FILES = ("arialbd.ttf", "Arial Bold.ttf", "LiberationSans-Bold.ttf")
@@ -17,13 +19,6 @@ ID_FONT_FILES = ("arial.ttf", "Arial.ttf", "LiberationSans-Regular.ttf")
 
 class CertificateError(Exception):
     """The uploaded files cannot be turned into certificates."""
-
-
-def read_names(csv_text: str) -> list[str]:
-    """Return the first column of every non-empty row after the header."""
-    lines = csv_text.splitlines()
-    names = (line.split(",")[0].strip() for line in lines[1:])
-    return [name for name in names if name]
 
 
 def load_template(file: BinaryIO) -> Image.Image:
@@ -95,29 +90,56 @@ def file_name(name: str, used: set[str]) -> str:
     return filename
 
 
+@dataclass
+class Certificate:
+    id: str  # for example 3F9A1C2B
+    name: str
+    email: str
+    filename: str
+    status: str = ""  # "sent" or "failed" once it has been emailed
+
+
+@dataclass
+class Batch:
+    """Certificates made together, with what is needed to draw them again for emailing."""
+    template: Image.Image
+    x: int
+    y: int
+    font: ImageFont.FreeTypeFont
+    site_url: str
+    id: str = field(default_factory=lambda: secrets.token_urlsafe(16))
+    certificates: list[Certificate] = field(default_factory=list)
+    sending: bool = False
+    error: str = ""  # why sending stopped early, if it did
+
+    def draw(self, certificate: Certificate) -> bytes:
+        verify_url = f"{self.site_url}/verify/{certificate.id}"
+        return create_certificate(
+            self.template, certificate.name, self.x, self.y, self.font, certificate.id, verify_url
+        )
+
+
 def generate_certificates(
-    template_file: BinaryIO, names: list[str], x: int, y: int, font_size: int, site_url: str
-) -> bytes:
-    """Create one certificate per name and return them as a ZIP file, all in memory."""
-    template = load_template(template_file)
-    font = load_font(font_size)
+    template_file: BinaryIO, people: list[Person], x: int, y: int, font_size: int, site_url: str
+) -> tuple[bytes, Batch]:
+    """Create one certificate per person, all in memory. Return them as a ZIP file and as a batch."""
+    batch = Batch(load_template(template_file), x, y, load_font(font_size), site_url)
 
     zip_file = io.BytesIO()
     used = set()
-    issued = []  # (ID, name) of every certificate made, saved to MySQL at the end
     with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name in names:
+        for person in people:
             try:
-                certificate_id = secrets.token_hex(4).upper()  # for example 3F9A1C2B
-                verify_url = f"{site_url}/verify/{certificate_id}"
-                png = create_certificate(template, name, x, y, font, certificate_id, verify_url)
-                archive.writestr(file_name(name, used), png)
-                issued.append((certificate_id, name))
+                certificate = Certificate(
+                    secrets.token_hex(4).upper(), person.name, person.email, file_name(person.name, used)
+                )
+                archive.writestr(certificate.filename, batch.draw(certificate))
+                batch.certificates.append(certificate)
             except Exception as e:
-                print(f"Failed to generate certificate for {name}: {e}")
+                print(f"Failed to generate certificate for {person.name}: {e}")
 
-    if not used:
+    if not batch.certificates:
         raise RuntimeError("No certificates were generated.")
-    database.save_certificates(issued)
-    print(f"Generated {len(used)} certificates.")
-    return zip_file.getvalue()
+    database.save_certificates([(c.id, c.name) for c in batch.certificates])
+    print(f"Generated {len(batch.certificates)} certificates.")
+    return zip_file.getvalue(), batch

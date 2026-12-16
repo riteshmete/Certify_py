@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <form action="/save" method="post" enctype="multipart/form-data">
+    <form id="makeForm" novalidate>
         <h1>Certify</h1>
         <p>Upload a template and a CSV, then click the preview where the name should go.</p>
 
@@ -20,15 +20,56 @@
         <p id="status"></p>
 
         <label>CSV <input type="file" name="csv" id="csv"></label>
-        <button type="button" id="check" hidden>Check names</button>
-        <label id="namesBox" hidden>Names (one per line, edit if needed)
-            <textarea name="names" id="names" rows="8"></textarea>
-        </label>
+        <button type="button" id="check" hidden>Check names and emails</button>
+        <div id="peopleBox" hidden>
+            <p id="peopleNote"></p>
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
+                    <tbody id="people"></tbody>
+                </table>
+            </div>
+            <button type="button" id="addPerson" class="small">Add person</button>
+        </div>
         <label>X Coordinate <input type="number" name="nameX" id="nameX" value="0"></label>
         <label>Y Coordinate <input type="number" name="nameY" id="nameY" value="0"></label>
         <label>Font Size <input type="number" name="fontSize" id="fontSize" value="0"></label>
 
-        <button>Generate Certificates</button>
+        <button id="generate">Generate Certificates</button>
+        <p id="generateStatus" role="status"></p>
+    </form>
+
+    <form id="emailForm" hidden>
+        <h2>Email the certificates</h2>
+        <p id="localWarning" class="warning" hidden>The QR codes on these certificates link to this computer,
+            so they won't work for the people you email. Set SITE_URL in .env and generate again.</p>
+
+        <label>Event name <input id="event" placeholder="Python Workshop"></label>
+        <label>Tone
+            <select id="tone">
+                <option>friendly</option>
+                <option>formal</option>
+                <option>enthusiastic</option>
+            </select>
+        </label>
+        <button type="button" id="draft" class="small">Write message with AI</button>
+        <p id="draftStatus" role="status"></p>
+
+        <label>Subject <input name="subject" id="subject"></label>
+        <label>Message ({name} becomes each person's name)
+            <textarea name="message" id="message" rows="9"></textarea>
+        </label>
+        <label>Sending password <input type="password" name="password" id="password" autocomplete="off"></label>
+
+        <button type="button" id="test" class="small">Send test to myself</button>
+        <button id="send">Send</button>
+        <p id="sendStatus" role="status"></p>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>Name</th><th>Email</th><th>Status</th></tr></thead>
+                <tbody id="recipients"></tbody>
+            </table>
+        </div>
     </form>
     <script src="/static/script.js"></script>
 </body>

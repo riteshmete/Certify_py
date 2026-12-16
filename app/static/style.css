@@ -17,11 +17,13 @@ form {
     box-shadow: 0 10px 35px rgba(0, 0, 0, .08);
 }
 
-h1, p { text-align: center; }
+form + form { margin-top: 25px; }
+
+h1, h2, p { text-align: center; }
 
 label { display: block; margin: 15px 0; }
 
-input, textarea {
+input, textarea, select {
     width: 100%;
     margin-top: 5px;
     padding: 10px;
@@ -44,9 +46,11 @@ button {
 
 #preview { position: relative; }
 
-#detect, #check { margin-top: 10px; background: #1d1d1f; }
+button:disabled { opacity: .5; cursor: default; }
 
-#status { color: #6e6e73; }
+#detect, #check, .small { margin-top: 10px; background: #1d1d1f; }
+
+#status, #generateStatus, #draftStatus, #sendStatus, #peopleNote { color: #6e6e73; }
 
 #image { display: block; width: 100%; cursor: crosshair; }
 
@@ -60,5 +64,21 @@ button {
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
+
+.scroll { max-height: 350px; overflow: auto; }
+
+table { width: 100%; border-collapse: collapse; }
+
+th { text-align: left; }
+
+th, td { padding: 4px; overflow-wrap: anywhere; }
+
+td input { margin: 0; padding: 8px; }
+
+.wrong { border-color: #d70015; background: #fff0f1; }
+
+.remove { margin: 0; padding: 6px 12px; background: #6e6e73; }
+
+.warning { padding: 12px; border-radius: 10px; background: #fff4d6; }
 
 [hidden] { display: none !important; }

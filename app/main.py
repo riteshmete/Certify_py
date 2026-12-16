@@ -1,14 +1,20 @@
+import csv as csv_module
 import html
+import ipaddress
 import os
+import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import ai
-from app.certificates import CertificateError, generate_certificates, load_template, read_names
-from app import database
+from pydantic import TypeAdapter, ValidationError
+
+from app import ai, database, mailer
+from app.certificates import Batch, CertificateError, generate_certificates, load_template
+from app.people import Person, match_emails, plain_names, read_rows, valid_email, without_emails
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_REQUEST_SIZE = 50 * 1024 * 1024  # 50 MB
@@ -43,7 +49,7 @@ def save(
     name_x: int = Form(..., alias="nameX"),
     name_y: int = Form(..., alias="nameY"),
     font_size: int = Form(..., alias="fontSize"),
-    checked_names: str = Form("", alias="names"),
+    checked_people: str = Form("", alias="people"),
 ):
     if not template or not template.size:
         raise HTTPException(400, "Template image is required.")
@@ -54,47 +60,132 @@ def save(
     if not 1 <= font_size <= 200:
         raise HTTPException(400, "Font size must be between 1 and 200.")
 
-    # Use the names the user checked on the page; otherwise read them from the CSV.
-    names = [name.strip() for name in checked_names.splitlines() if name.strip()]
-    if not names:
-        names = get_names(csv.file.read().decode("utf-8", errors="replace"))
-    if not names:
+    # Use the people the user checked on the page; otherwise read them from the CSV.
+    if checked_people:
+        try:
+            people = TypeAdapter(list[Person]).validate_json(checked_people)
+        except ValidationError:
+            raise HTTPException(400, "The list of people is not valid.")
+        people = [Person(name=p.name.strip(), email=p.email.strip()) for p in people if p.name.strip()]
+    else:
+        people = get_people(csv)
+    if not people:
         raise HTTPException(400, "CSV contains no student names.")
 
     try:
-        site_url = str(request.base_url).rstrip("/")  # the QR codes link back to this site
-        zip_file = generate_certificates(template.file, names, name_x, name_y, font_size, site_url)
+        # The QR codes link back to this site.
+        site_url = (os.getenv("SITE_URL") or str(request.base_url)).rstrip("/")
+        zip_file, batch = generate_certificates(template.file, people, name_x, name_y, font_size, site_url)
     except CertificateError as e:
         raise HTTPException(400, str(e))
     except database.DatabaseError as e:
         print(f"MySQL error: {e}")
         raise HTTPException(503, "Couldn't save the certificate IDs to MySQL. Check the MYSQL_ settings in .env.")
 
+    mailer.remember(batch)
     return Response(
         zip_file,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="certificates.zip"'},
+        headers={"Content-Disposition": 'attachment; filename="certificates.zip"', "X-Batch-ID": batch.id},
     )
 
 
-@app.post("/names")
-def names(csv: UploadFile | None = File(None)):
-    """Return the names that would go on the certificates, so the user can check them."""
+@app.post("/people")
+def people(csv: UploadFile | None = File(None)):
+    """Return the names and emails that would be used, so the user can check them."""
     if not csv or not csv.size:
         raise HTTPException(400, "CSV file is required.")
-    return {"names": get_names(csv.file.read().decode("utf-8", errors="replace"))}
+    return {"people": get_people(csv)}
 
 
-def get_names(csv_text: str) -> list[str]:
-    """Clean the names with Groq if a key is set; otherwise, or if that fails, read them plainly."""
+def get_people(csv: UploadFile) -> list[Person]:
+    """Read the CSV. Groq cleans the names if its key is set; emails never go to the AI."""
+    try:
+        rows = read_rows(csv.file.read().decode("utf-8-sig", errors="replace"))
+    except csv_module.Error:
+        raise HTTPException(400, "The CSV file can't be read.")
+
+    names = {}
     if os.getenv("GROQ_API_KEY"):
         try:
-            names = ai.clean_names(csv_text)
-            if names:
-                return names
+            names = ai.clean_names(without_emails(rows))
         except Exception as e:
             print(f"Groq name cleanup failed, reading the CSV plainly: {e}")
-    return read_names(csv_text)
+    return match_emails(rows, names or plain_names(rows))
+
+
+@app.post("/draft")
+def draft(event: str = Form(...), tone: str = Form("friendly")):
+    """Draft the email with Groq, or give a plain one if that isn't possible."""
+    if os.getenv("GROQ_API_KEY"):
+        try:
+            return ai.draft_email(event, tone) | {"ai": True}
+        except Exception as e:
+            print(f"Groq email draft failed, using the plain one: {e}")
+    return ai.default_email(event) | {"ai": False}
+
+
+def find_batch(batch_id: str) -> Batch:
+    batch = mailer.batches.get(batch_id)
+    if not batch:
+        raise HTTPException(404, "These certificates are no longer in memory. Generate them again to email them.")
+    return batch
+
+
+def check_sending_allowed(password: str) -> None:
+    if not mailer.is_set_up():
+        raise HTTPException(
+            503, "Email isn't set up: add GMAIL_ADDRESS, GMAIL_APP_PASSWORD and SEND_PASSWORD to .env and restart."
+        )
+    if not secrets.compare_digest(password.encode(), os.environ["SEND_PASSWORD"].encode()):
+        raise HTTPException(403, "Wrong sending password.")
+
+
+def is_local(url: str) -> bool:
+    """Whether the address only works on this computer or network."""
+    host = urlsplit(url).hostname or "localhost"
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return host == "localhost"
+
+
+@app.get("/batches/{batch_id}")
+def batch_status(batch_id: str):
+    """Who is in the batch and whether they have been emailed."""
+    batch = find_batch(batch_id)
+    sending = batch.sending  # read first, so "finished" is never reported with old statuses
+    return {
+        "sending": sending,
+        "error": batch.error,
+        "local_links": is_local(batch.site_url),
+        "people": [
+            {"name": c.name, "email": c.email, "status": c.status or ("" if valid_email(c.email) else "no valid email")}
+            for c in batch.certificates
+        ],
+        "waiting": len(mailer.waiting(batch)),
+    }
+
+
+@app.post("/batches/{batch_id}/test")
+def send_test(batch_id: str, subject: str = Form(""), message: str = Form(""), password: str = Form("")):
+    """Email one certificate to the sender's own address."""
+    check_sending_allowed(password)
+    try:
+        return {"sent_to": mailer.send_test(find_batch(batch_id), subject, message)}
+    except mailer.MailError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/batches/{batch_id}/send", status_code=202)
+def send(batch_id: str, subject: str = Form(""), message: str = Form(""), password: str = Form("")):
+    """Start emailing everyone in the batch who hasn't been sent their certificate."""
+    check_sending_allowed(password)
+    try:
+        mailer.start_sending(find_batch(batch_id), subject, message)
+    except mailer.MailError as e:
+        raise HTTPException(400, str(e))
+    return {"started": True}
 
 
 @app.post("/detect")
