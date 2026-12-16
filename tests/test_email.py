@@ -177,6 +177,14 @@ def test_sign_in_explains_the_wrong_address(fake_google):
     assert page.status_code == 400 and "Open Certify at http://localhost:8000" in page.text
 
 
+def test_page_moves_to_the_sign_in_address(fake_google, client):
+    local = TestClient(app, base_url="http://127.0.0.1:8000")
+    assert local.get("/view", follow_redirects=False).headers["location"] == HOME + "/view"
+    assert client.get("/view", follow_redirects=False).status_code == 200
+    other_port = TestClient(app, base_url="http://127.0.0.1:8080")
+    assert other_port.get("/view", follow_redirects=False).status_code == 200
+
+
 def test_without_google_settings(client):
     make(client, ("A", "a@x.com"))  # making certificates still works
     assert client.get("/auth/google/account").json() == {"set_up": False, "email": None}

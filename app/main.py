@@ -37,7 +37,11 @@ def home():
 
 
 @app.get("/view")
-def view():
+def view(request: Request):
+    # Uvicorn prints a 127.0.0.1 link, but Google sign-in needs the address in GOOGLE_REDIRECT_URI.
+    home = urlsplit(os.getenv("GOOGLE_REDIRECT_URI", ""))
+    if request.url.hostname == "127.0.0.1" and home.hostname == "localhost" and request.url.port == home.port:
+        return RedirectResponse(f"{home.scheme}://{home.netloc}/view")
     return FileResponse(STATIC_DIR / "index.html")
 
 

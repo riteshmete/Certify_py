@@ -72,7 +72,8 @@ SITE_URL=https://your-site.example.com
 ```
 
 - `GOOGLE_REDIRECT_URI` must be exactly the same as an **Authorised redirect URI** of the
-  client. Open the app at that same address: `localhost:8000`, not `127.0.0.1:8000`.
+  client, and the app must run on the same port. The page moves from `127.0.0.1` to
+  `localhost` by itself if needed.
 - `SITE_URL` is optional: the public address to put in the QR codes.
 - While the Google project is in testing mode, only the test users you add to it (up to
   100) can sign in. To let everyone in, the app must be verified by Google.
