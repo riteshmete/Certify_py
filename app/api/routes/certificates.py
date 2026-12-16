@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.deps import can_use_groq, too_many, wait_a_minute
-from app.core.limits import detect_limit, generate_limit
+from app.core.limits import MAX_PEOPLE, detect_limit, generate_limit
 from app.db import database
 from app.models.design import COLOR, DEFAULT_FONT, FONTS, MAX_FONT_SIZE, Design, QrCode
 from app.services import ai, mailer
@@ -64,12 +64,18 @@ def people(request: Request, csv: UploadFile | None = File(None)):
     return {"people": get_people(csv, request)}
 
 
+def check_count(count: int) -> None:
+    if count > MAX_PEOPLE:
+        raise HTTPException(400, f"That's {count} people. Make up to {MAX_PEOPLE} certificates at a time: split the list.")
+
+
 def get_people(csv: UploadFile, request: Request) -> list[Person]:
     """Read the CSV. Groq cleans the names if its key is set; emails never go to the AI."""
     try:
         rows = read_rows(csv.file.read().decode("utf-8-sig", errors="replace"))
     except csv_module.Error:
         raise HTTPException(400, "The CSV file can't be read.")
+    check_count(sum(any(row) for row in rows) - 1)  # before the AI reads it; the first row is the header
 
     names = {}
     if can_use_groq(request):
@@ -127,6 +133,7 @@ def save(
         people = get_people(csv, request)
     if not people:
         raise HTTPException(400, "CSV contains no student names.")
+    check_count(len(people))
 
     try:
         design = Design(

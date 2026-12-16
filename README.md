@@ -60,9 +60,14 @@ certificates look the same on every computer. They cover Latin letters only: nam
 Hindi, Marathi and other scripts don't display properly yet. To add a font, put its file
 there and add a line to `FONTS` in `app/models/design.py`.
 
+The browser remembers the last design (font, size, colour, positions, and whether there is a
+QR code) and uses it for the next template, scaled to its size. **Start fresh** in the
+Name style step forgets it. Templates, names and emails are not remembered.
+
 ## Checking names and emails
 
-After you choose the CSV, the page shows who will get a certificate. Click a person to see
+The People step has a sample CSV to download (`app/static/sample.csv`). After you choose
+your CSV, the page shows who will get a certificate. Click a person to see
 their name on the preview. You can edit the table, and add or remove people; **Generate certificates**
 uses exactly what is in it. Missing or wrong emails are shown in red. People with the
 same name get numbered files, for example `Priya_Patil_2_Certificate.png`.
@@ -138,7 +143,24 @@ MYSQL_DATABASE=certify
 The QR code links to `SITE_URL` if it is set, or else the address the app was opened at. On `localhost` it only
 works on the same computer; once the app is hosted online, it works anywhere.
 
+### Using Azure for the database
+
+Create an **Azure Database for MySQL Flexible Server**. Keep public access on and add a
+firewall rule for the address your app connects from. Then use its details in the `MYSQL_` settings:
+
+```text
+MYSQL_HOST=your-server.mysql.database.azure.com
+MYSQL_USER=your-admin-name
+MYSQL_PASSWORD=your-azure-password
+MYSQL_DATABASE=certify
+```
+
+Azure only accepts encrypted connections. The app makes one by itself.
+
 ## Usage limits
+
+One batch can have up to 200 people, and a template can be up to 10 MB and 2500 pixels on its
+longest side. These keep the app quick and stop one visitor from using all its memory.
 
 To protect your Gemini and Groq quota, each visitor can only do so much:
 
@@ -149,7 +171,7 @@ To protect your Gemini and Groq quota, each visitor can only do so much:
 | Generate certificates | 10 | 200 | 5000 |
 
 Over Groq's daily limit, the app carries on without AI. Change the numbers in
-`app/core/limits.py`. Restarting the app resets the counts.
+`app/core/limits.py` (the template's limits are in `script.js` too). Restarting the app resets the counts.
 
 Visitors are told apart by IP address. If your host puts a proxy in front of the app, set
 `FORWARDED_ALLOW_IPS` to the proxy's address, or all visitors will share one limit.

@@ -8,6 +8,7 @@ from typing import BinaryIO
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from app.core.limits import MAX_TEMPLATE_MB, MAX_TEMPLATE_PIXELS
 from app.db import database
 from app.models.design import DEFAULT_FONT, FONTS, Design, QrCode
 from app.services.people import Person
@@ -17,9 +18,18 @@ class CertificateError(Exception):
 
 
 def load_template(file: BinaryIO) -> Image.Image:
+    if file.seek(0, io.SEEK_END) > MAX_TEMPLATE_MB * 1024 * 1024:
+        raise CertificateError(f"The template is too big. Use an image of up to {MAX_TEMPLATE_MB} MB.")
+    file.seek(0)
     try:
+        image = Image.open(file)  # reads only the size; the pixels are read below
+        if max(image.size) > MAX_TEMPLATE_PIXELS:
+            raise CertificateError(
+                f"The template is {image.width} × {image.height} pixels. "
+                f"Use one of up to {MAX_TEMPLATE_PIXELS} pixels on its longest side."
+            )
         # Phone photos can be stored sideways; browsers turn them upright, so do the same.
-        image = ImageOps.exif_transpose(Image.open(file)).convert("RGBA")
+        image = ImageOps.exif_transpose(image).convert("RGBA")
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as e:
         raise CertificateError("Invalid template image.") from e
 
@@ -67,7 +77,7 @@ def create_certificate(
         add_qr_code(certificate, design.qr, certificate_id, verify_url)
 
     png = io.BytesIO()
-    certificate.save(png, "PNG")
+    certificate.save(png, "PNG", compress_level=3)  # about twice as fast as the default, and little bigger
     return png.getvalue()
 
 
@@ -120,7 +130,7 @@ def generate_certificates(
 
     zip_file = io.BytesIO()
     used = set()
-    with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(zip_file, "w") as archive:  # PNGs are already compressed
         for person in people:
             try:
                 certificate = Certificate(

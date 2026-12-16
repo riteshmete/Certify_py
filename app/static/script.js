@@ -69,7 +69,8 @@ steps.forEach((step, i) => {
 
 // ---------- Design and live preview ----------
 
-const START_HINT = "Use a blank certificate, without a name on it.";
+const START_HINT = "Use a blank certificate, without a name on it. Up to 10 MB and 2500 pixels wide or tall.";
+const MAX_TEMPLATE_MB = 10, MAX_TEMPLATE_PIXELS = 2500; // the same as in app/core/limits.py
 let template = null; // the template image, once it has loaded
 let shownRow = null; // the person whose name is on the preview, if one was clicked
 let fonts = {}; // name: { name, url, cap_height }
@@ -89,7 +90,7 @@ async function loadFonts() {
         face.load().then(draw);
     }
 }
-loadFonts();
+const fontsReady = loadFonts().catch(() => {}); // without fonts there is no preview
 
 get("template").onchange = async (event) => {
     const file = event.target.files[0];
@@ -106,19 +107,40 @@ get("template").onchange = async (event) => {
     get("templateInfo").textContent = "A blank certificate, PNG or JPG. Click or drop it here.";
     showSteps();
     if (!file) return;
+    if (file.size > MAX_TEMPLATE_MB * 1024 * 1024) {
+        get("templateStatus").textContent = `This image is too big. Use one of up to ${MAX_TEMPLATE_MB} MB.`;
+        return;
+    }
     const image = new Image();
     image.src = URL.createObjectURL(file);
     try {
         await image.decode();
+        await fontsReady;
     } catch {
         get("templateStatus").textContent = "This file isn't an image that can be used as a template.";
         return;
     }
     if (get("template").files[0] !== file) return; // another one was chosen meanwhile
+    if (Math.max(image.naturalWidth, image.naturalHeight) > MAX_TEMPLATE_PIXELS) {
+        get("templateStatus").textContent = `This image is ${image.naturalWidth} × ${image.naturalHeight} pixels. `
+            + `Make it smaller, up to ${MAX_TEMPLATE_PIXELS} pixels on its longest side.`;
+        return;
+    }
     template = image;
 
-    // Start with the name in the middle and the QR code in the bottom-right corner.
     const { naturalWidth: width, naturalHeight: height } = image;
+    setStartingDesign();
+    get("designNote").hidden = !restoreDesign();
+    get("templateInfo").textContent = `${width} × ${height} pixels. Click or drop to replace it.`;
+    get("preview").hidden = false;
+    get("emptyStage").hidden = true;
+    draw();
+    showSteps();
+};
+
+// Start with the name in the middle and the QR code in the bottom-right corner.
+function setStartingDesign() {
+    const { naturalWidth: width, naturalHeight: height } = template;
     const setRange = (id, min, max, start) => Object.assign(get(id), { min, max, value: start });
     setRange("nameWidth", Math.round(width / 10), width, Math.round(width * 0.7));
     setRange("qrSize", 80, Math.max(Math.round(width * 0.4), 81), Math.max(Math.round(width / 8), 80));
@@ -127,11 +149,56 @@ get("template").onchange = async (event) => {
     get("fontSize").value = Math.min(Math.max(Math.round(height / 15), 1), 200);
     get("qrX").value = Math.round(width * 0.96 - value("qrSize") / 2);
     get("qrY").value = Math.round(height * 0.94 - value("qrSize") * 0.57);
-    get("templateInfo").textContent = `${width} × ${height} pixels. Click or drop to replace it.`;
-    get("preview").hidden = false;
-    get("emptyStage").hidden = true;
+    get("font").selectedIndex = 0;
+    get("color").value = "#000000";
+    get("qrNo").checked = true;
+}
+
+// The last design is kept in this browser. Sizes and positions are kept as parts of the
+// template's width or height, so they also fit a template of another size.
+const DESIGN_KEY = "certify-design";
+const WIDTHS = ["nameX", "nameWidth", "fontSize", "qrX", "qrSize"];
+const HEIGHTS = ["nameY", "qrY"];
+
+function saveDesign() {
+    if (!template || [...WIDTHS, ...HEIGHTS].some((id) => !(value(id) > 0))) return; // a field is half typed
+    const design = { font: get("font").value, color: get("color").value, qr: get("qrYes").checked };
+    for (const id of WIDTHS) design[id] = value(id) / template.naturalWidth;
+    for (const id of HEIGHTS) design[id] = value(id) / template.naturalHeight;
+    try {
+        localStorage.setItem(DESIGN_KEY, JSON.stringify(design));
+    } catch { /* storage is turned off, so nothing is remembered */ }
+}
+
+function forgetDesign() {
+    try {
+        localStorage.removeItem(DESIGN_KEY);
+    } catch { /* nothing was remembered */ }
+}
+
+// Use the last design, if there is one. Returns whether there was.
+function restoreDesign() {
+    let design;
+    try {
+        design = JSON.parse(localStorage.getItem(DESIGN_KEY));
+    } catch { /* storage is turned off, or what it holds is damaged */ }
+    if (!design || [...WIDTHS, ...HEIGHTS].some((id) => !(design[id] > 0))) return false;
+    for (const id of WIDTHS) get(id).value = Math.max(Math.round(design[id] * template.naturalWidth), 1);
+    for (const id of HEIGHTS) get(id).value = Math.max(Math.round(design[id] * template.naturalHeight), 1);
+    get("fontSize").value = Math.min(value("fontSize"), 200);
+    if (fonts[design.font]) get("font").value = design.font;
+    get("color").value = design.color;
+    get(design.qr ? "qrYes" : "qrNo").checked = true;
+    return true;
+}
+
+get("resetDesign").onclick = () => {
+    setStartingDesign();
+    get("designNote").hidden = true;
+    get("status").textContent = "";
     draw();
-    showSteps();
+    formChanged();
+    forgetDesign();
 };
 
 // The QR code's white box, kept on the template like the server does.
@@ -350,6 +417,7 @@ async function post(url, form) {
 get("csv").onchange = () => {
     generated = false;
     get("csvPick").textContent = get("csv").files[0] ? "Replace" : "Browse";
+    get("csvHelp").hidden = Boolean(get("csv").files[0]);
     get("csvName").textContent = get("csv").files[0]?.name ?? "Choose a CSV file";
     get("checkStatus").textContent = "";
     get("peopleBox").hidden = true;
@@ -454,6 +522,7 @@ let emailing = false; // whether the email part is open instead of the steps
 
 // Emails carry the certificates as they were generated, so after a change they must be made again.
 function formChanged() {
+    saveDesign();
     if (!batchId || sending) return;
     batchId = null;
     showEmailStep();

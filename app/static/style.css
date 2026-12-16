@@ -89,7 +89,7 @@ button:disabled { opacity: .45; cursor: default; }
 
 .icon { flex: none; width: 18px; height: 18px; color: var(--accent); }
 
-button > .icon { margin-right: 8px; }
+button > .icon, .button > .icon { margin-right: 8px; }
 
 .chip { min-height: 28px; padding: 3px 10px; border-color: var(--line); border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 500; }
 
@@ -188,6 +188,10 @@ legend { margin-bottom: 8px; padding: 0; font-weight: 600; font-size: 13px; }
 .file:hover .pick { background: #2c2c2c; }
 
 .ready { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #161616; overflow-wrap: anywhere; }
+
+#csvHelp { gap: 12px; }
+
+#csvHelp td { font: 500 12px/1.5 var(--mono); }
 
 .success { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #66291d; border-radius: 8px; background: #331814; color: #ff8a75; font-size: 13px; font-weight: 600; }
 
@@ -343,14 +347,14 @@ tr.bad td:last-child:not(:has(button)), #people .wrong { color: var(--bad); }
     .tagline, .aside { display: none; }
     .top { gap: 10px; padding: 8px 16px; }
     .top nav { gap: 16px; margin: 0 0 0 auto; }
-    .home .top nav { display: none; }
-    .home .top .brand { margin-right: auto; }
     .stage { padding: 16px; }
     .desk { padding: 10px; }
     .step-head, .step-body, .after { padding-left: 16px; padding-right: 16px; }
 }
 
 /* ---------- Home ---------- */
+
+.home .top .brand { margin-right: auto; }
 
 .hero {
     display: flex;

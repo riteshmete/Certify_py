@@ -1,4 +1,5 @@
-"""Limits how often visitors can use the parts that cost AI quota or a lot of work.
+"""Limits how much visitors can make at once, and how often they can use the parts that
+cost AI quota or a lot of work.
 
 Counts are kept in memory, so restarting the app resets them.
 """
@@ -6,6 +7,11 @@ Counts are kept in memory, so restarting the app resets them.
 import threading
 import time
 from collections import defaultdict, deque
+
+# One batch is made in memory while the visitor waits, so it can't be too big.
+MAX_PEOPLE = 200
+MAX_TEMPLATE_MB = 10  # script.js checks the template's limits too
+MAX_TEMPLATE_PIXELS = 2500  # the longest side; prints well on A4
 
 MINUTE = 60
 DAY = 24 * 60 * 60

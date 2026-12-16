@@ -16,6 +16,7 @@
         <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
         <symbol id="i-file" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 3H6v18h12V7l-4-4Zm0 0v4h4M9 13h6m-6 4h6"/></symbol>
         <symbol id="i-sparkle" viewBox="0 0 24 24"><path fill="currentColor" d="m10 4 2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2L10 4Zm8.5-1 1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Zm0 12 .9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
     </svg>
     <header class="top">
         <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="20" height="20">certify.</a>
@@ -62,6 +63,8 @@
                 <section class="step">
                     <h2><button type="button" class="step-head"><span class="number">(2)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">Name style</span> <span class="summary"></span><span class="edit">Edit</span></button></h2>
                     <div class="step-body">
+                        <p id="designNote" class="note" hidden>Using your design from last time.
+                            <button type="button" id="resetDesign" class="link">Start fresh</button></p>
                         <button type="button" id="detect" class="wide"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>Find position and style with AI</button>
                         <p id="status" class="note" role="status"></p>
                         <label>Font <select name="font" id="font"></select></label>
@@ -111,6 +114,18 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
                             <span><b id="csvName">Choose a CSV file</b><small>With a Name column, and an Email column if you want to email them.</small></span>
                             <span class="pick" id="csvPick">Browse</span>
+                        </div>
+                        <div id="csvHelp" class="ready">
+                            <b>How your CSV should look</b>
+                            <table>
+                                <thead><tr><th>Name</th><th>Email</th></tr></thead>
+                                <tbody>
+                                    <tr><td>Priya Patil</td><td>priya@example.com</td></tr>
+                                    <tr><td>Rohan Pawar</td><td>rohan@example.com</td></tr>
+                                </tbody>
+                            </table>
+                            <a class="button" href="/static/sample.csv" download="certify-sample.csv"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download sample CSV</a>
+                            <p class="note">Open it in Excel or Google Sheets, replace the names, and save it as CSV. Up to 200 people at a time.</p>
                         </div>
                         <p id="checkStatus" class="note" role="status"></p>
                         <div id="peopleBox" hidden>

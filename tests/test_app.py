@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.core.limits import DAY, Limit
+from app.core.limits import DAY, MAX_PEOPLE, Limit
 from app.main import app
 from app.models.design import FONTS, Design
 from app.services import certificates
@@ -205,3 +205,33 @@ def test_save_reports_mysql_problems(monkeypatch):
     response = save(qr=True, qrX=700, qrY=500, qrSize=100)
     assert response.status_code == 503
     assert "MYSQL_" in response.json()["detail"]
+
+
+def test_sample_csv_works():
+    sample = client.get("/static/sample.csv")
+    assert sample.status_code == 200
+    people = client.post("/people", files={"csv": ("sample.csv", sample.content, "text/csv")}).json()["people"]
+    assert people[0] == {"name": "Priya Patil", "email": "priya@example.com"}
+    assert len(people) == 3
+
+
+def test_too_many_people_are_refused(monkeypatch):
+    monkeypatch.setattr(certificates.Batch, "draw", lambda batch, certificate: b"png")  # quicker
+    names = [f"Person {i}" for i in range(MAX_PEOPLE + 1)]
+    for count, status in ((MAX_PEOPLE, 200), (MAX_PEOPLE + 1, 400)):
+        csv = "\n".join(["Name", *names[:count], "", ""]).encode()  # empty lines don't count
+        assert client.post("/people", files={"csv": ("n.csv", csv)}).status_code == status
+        assert save(csv=csv).status_code == status
+        assert save(people=people(*names[:count])).status_code == status
+
+
+def test_too_big_templates_are_refused():
+    def image(width, height):
+        buffer = io.BytesIO()
+        Image.new("RGB", (width, height), "white").save(buffer, "PNG")
+        return buffer.getvalue()
+
+    assert save(template=image(2500, 600)).status_code == 200
+    assert "2501 × 600 pixels" in save(template=image(2501, 600)).json()["detail"]
+    assert "2501 pixels" in save(template=image(600, 2501)).json()["detail"]
+    assert "up to 10 MB" in save(template=png() + b"0" * 10 * 1024 * 1024).json()["detail"]

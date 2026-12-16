@@ -82,7 +82,7 @@ def test_names_still_work_when_groq_is_used_up_for_today(fake_groq, monkeypatch)
 
 def test_detect_sends_a_smaller_copy_of_large_images(fake_gemini):
     requests = fake_gemini(found=True, ymin=0, xmin=0, ymax=10, xmax=10)
-    detect(png(6000, 3000))
+    detect(png(2400, 1200))
     sent = Image.open(io.BytesIO(requests[0]["contents"][0].inline_data.data))
     assert sent.size == (2000, 1000)
 
