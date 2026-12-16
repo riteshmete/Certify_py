@@ -50,7 +50,15 @@ button:disabled { opacity: .5; cursor: default; }
 
 #detect, #check, .small { margin-top: 10px; background: #1d1d1f; }
 
-#status, #generateStatus, #draftStatus, #sendStatus, #peopleNote { color: #6e6e73; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+.choices button { margin: 10px 0 0; }
+
+.primary { background: #0071e3; }
+
+.link { display: inline; margin: 0; padding: 0; background: none; color: #0071e3; text-decoration: underline; }
+
+#signInStatus, #status, #generateStatus, #draftStatus, #sendStatus, #peopleNote { color: #6e6e73; }
 
 #image { display: block; width: 100%; cursor: crosshair; }
 

@@ -109,6 +109,7 @@ class Batch:
     site_url: str
     id: str = field(default_factory=lambda: secrets.token_urlsafe(16))
     certificates: list[Certificate] = field(default_factory=list)
+    owner: str = ""  # the session of the visitor who made them
     sending: bool = False
     error: str = ""  # why sending stopped early, if it did
 

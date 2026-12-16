@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import TypeAdapter, ValidationError
 
-from app import ai, database, mailer
+from app import ai, database, google, mailer
 from app.certificates import Batch, CertificateError, generate_certificates, load_template
 from app.people import Person, match_emails, plain_names, read_rows, valid_email, without_emails
 
@@ -82,12 +82,19 @@ def save(
         print(f"MySQL error: {e}")
         raise HTTPException(503, "Couldn't save the certificate IDs to MySQL. Check the MYSQL_ settings in .env.")
 
+    batch.owner = request.cookies.get("session") or secrets.token_urlsafe(32)
     mailer.remember(batch)
-    return Response(
+    response = Response(
         zip_file,
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="certificates.zip"', "X-Batch-ID": batch.id},
     )
+    # Remembers which visitor this is, so only they can email these certificates.
+    response.set_cookie(
+        "session", batch.owner, httponly=True, samesite="lax",
+        secure=os.getenv("GOOGLE_REDIRECT_URI", "").startswith("https:"),
+    )
+    return response
 
 
 @app.post("/people")
@@ -125,20 +132,68 @@ def draft(event: str = Form(...), tone: str = Form("friendly")):
     return ai.default_email(event) | {"ai": False}
 
 
-def find_batch(batch_id: str) -> Batch:
+def find_batch(batch_id: str, request: Request) -> Batch:
+    """Find the batch, if this visitor made it."""
     batch = mailer.batches.get(batch_id)
-    if not batch:
+    if not batch or batch.owner != request.cookies.get("session"):
         raise HTTPException(404, "These certificates are no longer in memory. Generate them again to email them.")
     return batch
 
 
-def check_sending_allowed(password: str) -> None:
-    if not mailer.is_set_up():
-        raise HTTPException(
-            503, "Email isn't set up: add GMAIL_ADDRESS, GMAIL_APP_PASSWORD and SEND_PASSWORD to .env and restart."
-        )
-    if not secrets.compare_digest(password.encode(), os.environ["SEND_PASSWORD"].encode()):
-        raise HTTPException(403, "Wrong sending password.")
+def signed_in_account(request: Request) -> google.Account:
+    account = google.find_account(request.cookies.get("session", ""))
+    if not account:
+        raise HTTPException(401, "Sign in with Google first.")
+    return account
+
+
+@app.get("/auth/google/account")
+def google_account(request: Request):
+    """Whether Google sign-in can be used, and the address signed in."""
+    account = google.find_account(request.cookies.get("session", ""))
+    return {"set_up": google.is_set_up(), "email": account.email if account else None}
+
+
+@app.get("/auth/google/login")
+def google_login(request: Request):
+    """Send the visitor to Google to sign in. Opens in a popup."""
+    if not google.is_set_up():
+        return popup_page("Google sign-in isn't set up. Add the GOOGLE_ settings to .env and restart.", 503)
+    session = request.cookies.get("session")
+    if not session:
+        return popup_page("Generate the certificates first, then sign in.", 400)
+    # Google returns to GOOGLE_REDIRECT_URI, which only works if the page is open at the same address.
+    home = urlsplit(os.environ["GOOGLE_REDIRECT_URI"])
+    if request.url.netloc != home.netloc:
+        return popup_page(f"Open Certify at {home.scheme}://{home.netloc} to sign in with Google.", 400)
+    return RedirectResponse(google.start_login(session))
+
+
+@app.get("/auth/google/callback")
+def google_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+    """Google sends the visitor back here after signing in."""
+    if error or not code:
+        return popup_page("You didn't sign in. You can close this window.", 400)
+    try:
+        account = google.finish_login(request.cookies.get("session", ""), state, code)
+    except google.GoogleError as e:
+        return popup_page(str(e), 400)
+    return popup_page(f"Signed in as {account.email}. You can close this window.")
+
+
+@app.post("/auth/google/logout")
+def google_logout(request: Request):
+    google.sign_out(request.cookies.get("session", ""))
+    return {"email": None}
+
+
+def popup_page(message: str, status: int = 200) -> HTMLResponse:
+    """A page for the sign-in popup. On success it tells the main page and closes itself."""
+    script = '<script src="/static/signed-in.js"></script>' if status == 200 else ""
+    return HTMLResponse(f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Google sign-in</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body><form><p>{html.escape(message)}</p></form>{script}</body></html>""", status)
 
 
 def is_local(url: str) -> bool:
@@ -151,9 +206,9 @@ def is_local(url: str) -> bool:
 
 
 @app.get("/batches/{batch_id}")
-def batch_status(batch_id: str):
+def batch_status(batch_id: str, request: Request):
     """Who is in the batch and whether they have been emailed."""
-    batch = find_batch(batch_id)
+    batch = find_batch(batch_id, request)
     sending = batch.sending  # read first, so "finished" is never reported with old statuses
     return {
         "sending": sending,
@@ -168,21 +223,25 @@ def batch_status(batch_id: str):
 
 
 @app.post("/batches/{batch_id}/test")
-def send_test(batch_id: str, subject: str = Form(""), message: str = Form(""), password: str = Form("")):
-    """Email one certificate to the sender's own address."""
-    check_sending_allowed(password)
+def send_test(batch_id: str, request: Request, subject: str = Form(""), message: str = Form("")):
+    """Email one certificate to the visitor's own address."""
+    batch, account = find_batch(batch_id, request), signed_in_account(request)
     try:
-        return {"sent_to": mailer.send_test(find_batch(batch_id), subject, message)}
-    except mailer.MailError as e:
+        mailer.send_test(batch, account, subject, message)
+    except google.SignInAgain as e:
+        google.sign_out(batch.owner)
+        raise HTTPException(401, str(e))
+    except (mailer.MailError, google.GoogleError) as e:
         raise HTTPException(400, str(e))
+    return {"sent_to": account.email}
 
 
 @app.post("/batches/{batch_id}/send", status_code=202)
-def send(batch_id: str, subject: str = Form(""), message: str = Form(""), password: str = Form("")):
+def send(batch_id: str, request: Request, subject: str = Form(""), message: str = Form("")):
     """Start emailing everyone in the batch who hasn't been sent their certificate."""
-    check_sending_allowed(password)
+    batch, account = find_batch(batch_id, request), signed_in_account(request)
     try:
-        mailer.start_sending(find_batch(batch_id), subject, message)
+        mailer.start_sending(batch, account, subject, message)
     except mailer.MailError as e:
         raise HTTPException(400, str(e))
     return {"started": True}

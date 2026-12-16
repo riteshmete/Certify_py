@@ -10,14 +10,17 @@ def no_real_ai(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_real_email(monkeypatch):
-    """Tests never connect to Gmail unless a test puts in a fake."""
-    from app import mailer
+    """Tests never connect to Google unless a test puts in a fake."""
+    from app import google, mailer
 
     def blocked(*args, **kwargs):
-        raise AssertionError("A test tried to connect to Gmail.")
+        raise AssertionError("A test tried to connect to Google.")
 
-    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", blocked)
-    for key in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "SEND_PASSWORD", "SITE_URL"):
+    monkeypatch.setattr(google.requests, "post", blocked)
+    monkeypatch.setattr(google.requests, "get", blocked)
+    for store in (google.accounts, google.logins, mailer.batches):
+        store.clear()
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "SITE_URL"):
         monkeypatch.delenv(key, raising=False)
 
 

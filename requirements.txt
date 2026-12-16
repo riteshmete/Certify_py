@@ -7,3 +7,4 @@ mysql-connector-python==26.10.0
 python-dotenv==1.2.4
 google-genai==3.9.0
 groq==1.7.0
+requests==2.34.2

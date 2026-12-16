@@ -145,7 +145,7 @@ let sending = false;
 function formChanged() {
     if (!batchId || sending) return;
     batchId = null;
-    get("emailForm").hidden = true;
+    showEmailStep();
     get("generateStatus").textContent = "You made changes. Generate again to email the certificates.";
 }
 
@@ -157,7 +157,7 @@ get("makeForm").onsubmit = async (event) => {
     const form = new FormData(get("makeForm"));
     if (!get("peopleBox").hidden) form.append("people", JSON.stringify(readPeople()));
     batchId = null;
-    get("emailForm").hidden = true;
+    showEmailStep();
     get("makeForm").inert = true; // no changes while generating
     get("generateStatus").textContent = "Generating...";
     try {
@@ -170,14 +170,68 @@ get("makeForm").onsubmit = async (event) => {
         get("generateStatus").textContent = "Done. certificates.zip has been downloaded.";
         batchId = response.headers.get("X-Batch-ID");
         get("sendStatus").textContent = "";
-        const status = await showStatus();
-        get("emailForm").hidden = !status.people.some((person) => person.email);
+        get("signInStatus").textContent = "";
+        await showStatus();
+        await loadAccount();
     } catch (error) {
         get("generateStatus").textContent = error.message;
     } finally {
         get("makeForm").inert = false;
     }
 };
+
+// ---------- Google sign-in ----------
+
+let account = { set_up: false, email: null }; // the Gmail the emails are sent from
+
+// Show the question, or the email form once signed in. Show neither if nobody can be emailed.
+function showEmailStep() {
+    const canEmail = batchId && account.set_up
+        && lastStatus.people.some((person) => person.status !== "no valid email");
+    get("askForm").hidden = !canEmail || Boolean(account.email);
+    get("emailForm").hidden = !canEmail || !account.email;
+    get("sender").textContent = account.email || "";
+}
+
+async function loadAccount() {
+    const response = await fetch("/auth/google/account");
+    if (response.ok) account = await response.json();
+    showEmailStep();
+}
+
+get("noEmail").onclick = () => { get("askForm").hidden = true; };
+
+// Signing in happens in a popup, so this page keeps the template, table and certificates.
+get("signIn").onclick = () => {
+    const popup = window.open("/auth/google/login", "certify-google", "width=500,height=650");
+    get("signInStatus").textContent = popup
+        ? "Finish signing in in the Google window."
+        : "Your browser blocked the sign-in window. Allow popups for this site and try again.";
+};
+
+// The popup says when it is done.
+new BroadcastChannel("certify-google").onmessage = () => {
+    get("signInStatus").textContent = "";
+    if (!sending) loadAccount();
+};
+
+get("signOut").onclick = async () => {
+    get("signOut").disabled = true;
+    try {
+        await post("/auth/google/logout");
+        await loadAccount();
+    } catch (error) {
+        get("sendStatus").textContent = error.message;
+    } finally {
+        get("signOut").disabled = false;
+    }
+};
+
+// If Google ended the sign-in, go back to the question and say why.
+async function checkSignedIn(message) {
+    await loadAccount();
+    if (!account.email) get("signInStatus").textContent = message;
+}
 
 // ---------- Email ----------
 
@@ -243,6 +297,7 @@ get("test").onclick = async () => {
         get("sendStatus").textContent = `Test sent to ${result.sent_to}. Check that inbox before sending to everyone.`;
     } catch (error) {
         get("sendStatus").textContent = error.message;
+        await checkSignedIn(error.message);
     } finally {
         get("test").disabled = false;
     }
@@ -255,16 +310,18 @@ get("emailForm").onsubmit = async (event) => {
     if (!confirm(`Email ${count} ${count === 1 ? "person" : "people"} now? This can't be undone.`)) return;
 
     sending = true;
-    get("makeForm").inert = get("test").disabled = get("send").disabled = true;
+    get("makeForm").inert = get("test").disabled = get("send").disabled = get("signOut").disabled = true;
     try {
         await post(`/batches/${batchId}/send`, new FormData(get("emailForm")));
         await followProgress();
+        if (lastStatus.error) await checkSignedIn(get("sendStatus").textContent);
     } catch (error) {
         get("sendStatus").textContent = error.message;
         get("send").disabled = false;
+        await checkSignedIn(error.message);
     } finally {
         sending = false;
-        get("makeForm").inert = get("test").disabled = false;
+        get("makeForm").inert = get("test").disabled = get("signOut").disabled = false;
     }
 };
 

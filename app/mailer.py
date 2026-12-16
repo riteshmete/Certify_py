@@ -1,16 +1,15 @@
-"""Emails certificates through Gmail, one at a time in the background."""
+"""Emails certificates from a visitor's Gmail, one at a time in the background."""
 
-import os
 import re
-import smtplib
 import threading
 from email.message import EmailMessage
 
-from app import database
+from app import database, google
 from app.certificates import Batch, Certificate
+from app.google import Account
 from app.people import valid_email
 
-MAX_BATCHES = 5
+MAX_BATCHES = 20  # for all visitors together
 
 # The latest batches, kept in memory so they can be emailed. Restarting the app forgets them.
 batches: dict[str, Batch] = {}
@@ -22,16 +21,13 @@ class MailError(Exception):
 
 
 def remember(batch: Batch) -> None:
-    """Keep the batch for emailing, dropping the oldest ones that aren't being sent."""
+    """Keep the batch for emailing. It replaces the visitor's last one; the oldest are dropped."""
     with lock:
         batches[batch.id] = batch
-        for old in list(batches.values())[:-MAX_BATCHES]:
-            if not old.sending:
+        for old in list(batches.values()):
+            replaced = old.owner == batch.owner and old is not batch
+            if (replaced or len(batches) > MAX_BATCHES) and not old.sending:
                 del batches[old.id]
-
-
-def is_set_up() -> bool:
-    return all(os.getenv(key) for key in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "SEND_PASSWORD"))
 
 
 def check_message(subject: str, message: str) -> None:
@@ -47,20 +43,11 @@ def waiting(batch: Batch) -> list[Certificate]:
     return [c for c in batch.certificates if c.status != "sent" and valid_email(c.email)]
 
 
-def connect() -> smtplib.SMTP_SSL:
-    server = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
-    try:
-        # Google shows app passwords with spaces in them, but they aren't part of it.
-        server.login(os.environ["GMAIL_ADDRESS"], os.environ["GMAIL_APP_PASSWORD"].replace(" ", ""))
-    except Exception:
-        server.close()
-        raise
-    return server
-
-
-def build_email(batch: Batch, certificate: Certificate, to: str, subject: str, message: str) -> EmailMessage:
+def build_email(
+    batch: Batch, certificate: Certificate, sender: str, to: str, subject: str, message: str
+) -> EmailMessage:
     email = EmailMessage()
-    email["From"] = os.environ["GMAIL_ADDRESS"]
+    email["From"] = sender
     email["To"] = to
     email["Subject"] = " ".join(subject.replace("{name}", certificate.name).split())
     email.set_content(message.replace("{name}", certificate.name))
@@ -68,30 +55,14 @@ def build_email(batch: Batch, certificate: Certificate, to: str, subject: str, m
     return email
 
 
-def explain(error: Exception) -> str:
-    """Turn a sending error into something the user can act on."""
-    print(f"Email error: {type(error).__name__}: {error}")
-    if isinstance(error, smtplib.SMTPAuthenticationError):
-        return "Gmail rejected the login. Check GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env."
-    if isinstance(error, (smtplib.SMTPDataError, smtplib.SMTPSenderRefused)):
-        return "Gmail refused to send. You may have reached its daily limit; try again tomorrow."
-    return "Couldn't send through Gmail. Check the internet connection and try again."
-
-
-def send_test(batch: Batch, subject: str, message: str) -> str:
-    """Send the first certificate to the Gmail account itself, and return that address."""
+def send_test(batch: Batch, account: Account, subject: str, message: str) -> None:
+    """Send the first certificate to the visitor's own address."""
     check_message(subject, message)
-    address = os.environ["GMAIL_ADDRESS"]
     certificate = next(iter(waiting(batch)), batch.certificates[0])
-    try:
-        with connect() as server:
-            server.send_message(build_email(batch, certificate, address, subject, message))
-    except Exception as e:
-        raise MailError(explain(e)) from e
-    return address
+    google.send(account, build_email(batch, certificate, account.email, account.email, subject, message))
 
 
-def start_sending(batch: Batch, subject: str, message: str) -> None:
+def start_sending(batch: Batch, account: Account, subject: str, message: str) -> None:
     """Email everyone who hasn't been sent theirs. Calling it again retries the failures."""
     check_message(subject, message)
     with lock:  # two clicks at once can't both start
@@ -101,26 +72,29 @@ def start_sending(batch: Batch, subject: str, message: str) -> None:
             raise MailError("There is nobody left to email.")
         batch.sending = True
         batch.error = ""
-    threading.Thread(target=send_all, args=(batch, subject, message), daemon=True).start()
+    threading.Thread(target=send_all, args=(batch, account, subject, message), daemon=True).start()
 
 
-def send_all(batch: Batch, subject: str, message: str) -> None:
+def send_all(batch: Batch, account: Account, subject: str, message: str) -> None:
     try:
-        with connect() as server:
-            for certificate in waiting(batch):
-                try:
-                    server.send_message(build_email(batch, certificate, certificate.email, subject, message))
-                except smtplib.SMTPRecipientsRefused:
-                    set_status(certificate, "failed")  # only this address is bad: carry on
-                except Exception:
-                    set_status(certificate, "failed")
-                    raise  # the next ones would fail too: stop here
-                else:
-                    set_status(certificate, "sent")
+        for certificate in waiting(batch):
+            try:
+                email = build_email(batch, certificate, account.email, certificate.email, subject, message)
+                google.send(account, email)
+            except google.BadAddress:
+                set_status(certificate, "failed")  # only this address is bad: carry on
+            except Exception:
+                set_status(certificate, "failed")
+                raise  # the next ones would fail too: stop here
+            else:
+                set_status(certificate, "sent")
+    except google.GoogleError as e:
+        batch.error = str(e)
+        if isinstance(e, google.SignInAgain):
+            google.sign_out(batch.owner)  # so the page asks them to sign in again
     except Exception as e:
-        # Gmail may hang up while saying goodbye, after everything was sent.
-        if waiting(batch):
-            batch.error = explain(e)
+        print(f"Email error: {type(e).__name__}: {e}")
+        batch.error = "Something went wrong, so sending stopped."
     finally:
         batch.sending = False
 

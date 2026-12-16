@@ -18,10 +18,10 @@ python -m venv .venv
 ## Run
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8080
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
 
-Open http://localhost:8080/view
+Open http://localhost:8000/view
 
 ## AI features (optional)
 
@@ -54,27 +54,36 @@ same name get numbered files, for example `Priya_Patil_2_Certificate.png`.
 
 ## Emailing certificates (optional)
 
-If the CSV has emails, an email form appears after you generate. Add these to `.env`
-and restart:
+If the CSV has emails, the page asks after generating whether you also want to email the
+certificates. **No** changes nothing: you already have the ZIP. **Yes** asks you to sign in
+with Google, and the emails are sent from your own Gmail.
+
+### Setup
+
+In [Google Cloud](https://console.cloud.google.com), create a project, turn on the Gmail API,
+set up the consent screen and create an OAuth client of type **Web application**. Then add to
+`.env` and restart:
 
 ```text
-GMAIL_ADDRESS=you@gmail.com
-GMAIL_APP_PASSWORD=your-16-letter-app-password
-SEND_PASSWORD=choose-a-long-password
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+GOOGLE_REDIRECT_URI=http://localhost:8000/auth/google/callback
 SITE_URL=https://your-site.example.com
 ```
 
-- `GMAIL_APP_PASSWORD` comes from https://myaccount.google.com/apppasswords (the
-  account needs 2-Step Verification). Your normal Gmail password won't work.
-- `SEND_PASSWORD` is one you make up. The page asks for it before sending, so that
-  other visitors can't send emails from your account.
+- `GOOGLE_REDIRECT_URI` must be exactly the same as an **Authorised redirect URI** of the
+  client. Open the app at that same address: `localhost:8000`, not `127.0.0.1:8000`.
 - `SITE_URL` is optional: the public address to put in the QR codes.
+- While the Google project is in testing mode, only the test users you add to it (up to
+  100) can sign in. To let everyone in, the app must be verified by Google.
 
-Then, on the page:
+Without the `GOOGLE_` settings, the question isn't shown and everything else works.
+
+### Sending
 
 1. Enter the event name and click **Write message with AI**. Groq writes one message
    for everyone, and `{name}` becomes each person's name. You can edit it, or write your own.
-2. Click **Send test to myself** to email one certificate to your own Gmail address.
+2. Click **Send test to myself** to email one certificate to your own address.
 3. Click **Send** and confirm. If some fail, the button changes to **Retry** and emails
    only the people who haven't been sent theirs.
 
@@ -82,9 +91,16 @@ Then, on the page:
 arrives in your Gmail inbox later. Gmail limits how many emails you can send a day
 (about 500 for personal accounts).
 
-The last 5 batches stay in memory for emailing. After restarting the app, generate the
-certificates again to email them; this makes new IDs and doesn't know who was already
-emailed. The `emails` table in MySQL keeps that record. Run the app with a single worker.
+### Privacy
+
+Certify asks Google only to see your email address and to send email, not to read it. The
+permission is kept in memory, never saved, and lasts about an hour. **Sign out** cancels it.
+Only the browser that made the certificates can email them.
+
+Each visitor's last certificates stay in memory for emailing (20 visitors at most). After
+restarting the app, generate them again to email them; this makes new IDs and doesn't know
+who was already emailed. The `emails` table in MySQL keeps that record. Run the app with a
+single worker.
 
 ## Certificate ID and QR code
 
@@ -125,8 +141,10 @@ Priya Patil,priya@example.com
 - `POST /people` takes `csv` and returns the names and emails that will be used.
 - `POST /draft` takes `event` and `tone` and returns an email `subject` and `message`.
 - `GET /batches/<ID>` returns who has been emailed.
-- `POST /batches/<ID>/test` and `POST /batches/<ID>/send` take `subject`, `message` and
-  `password`, and send a test or start sending to everyone.
+- `POST /batches/<ID>/test` and `POST /batches/<ID>/send` take `subject` and `message`,
+  and send a test or start sending to everyone. They need a Google sign-in.
+- `GET /auth/google/login`, `/auth/google/callback` and `/auth/google/account`, and
+  `POST /auth/google/logout` handle the Google sign-in.
 - `POST /detect` takes `template` and returns the AI-detected `x`, `y` and `font_size`.
 - `GET /verify/<ID>` shows whether a certificate ID is genuine.
 
@@ -143,16 +161,18 @@ app/
   main.py            web app: /view, /save, /detect, input checks
   people.py          reads names and emails from the CSV
   certificates.py    images, ZIP
-  mailer.py          sends the emails through Gmail
+  mailer.py          emails a batch in the background
+  google.py          Google sign-in, sends email from the visitor's Gmail
   ai.py              Gemini name detection, Groq name cleanup and email draft
   database.py        saves certificate IDs in MySQL and who was emailed in MySQL
   static/
     index.html
     style.css
     script.js
+    signed-in.js     closes the sign-in popup
 tests/
   test_app.py
-  test_email.py      uses a simulated Gmail, so it sends nothing
+  test_email.py      uses a simulated Google, so it sends nothing
   test_ai.py         uses simulated AI, so it costs nothing
   conftest.py
 ```

@@ -39,8 +39,20 @@
         <p id="generateStatus" role="status"></p>
     </form>
 
+    <form id="askForm" hidden>
+        <h2>Do you also want to email these certificates?</h2>
+        <p>They are sent from your own Gmail. You sign in with Google, and Certify can send
+            emails for you. It can't read your inbox.</p>
+        <div class="choices">
+            <button type="button" id="noEmail" class="small">No, I'm done</button>
+            <button type="button" id="signIn" class="small primary">Yes, send from my Gmail</button>
+        </div>
+        <p id="signInStatus" role="status"></p>
+    </form>
+
     <form id="emailForm" hidden>
         <h2>Email the certificates</h2>
+        <p>Sending from <b id="sender"></b> <button type="button" id="signOut" class="link">Sign out</button></p>
         <p id="localWarning" class="warning" hidden>The QR codes on these certificates link to this computer,
             so they won't work for the people you email. Set SITE_URL in .env and generate again.</p>
 
@@ -59,8 +71,6 @@
         <label>Message ({name} becomes each person's name)
             <textarea name="message" id="message" rows="9"></textarea>
         </label>
-        <label>Sending password <input type="password" name="password" id="password" autocomplete="off"></label>
-
         <button type="button" id="test" class="small">Send test to myself</button>
         <button id="send">Send</button>
         <p id="sendStatus" role="status"></p>
