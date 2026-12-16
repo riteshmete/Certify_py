@@ -1,7 +1,7 @@
 # Certify (Python)
 
 A FastAPI version of Certify. Upload a certificate template image and a CSV of
-participant names, click where the name should go, and download one PNG
+participant names, place the name on the preview, and download one PNG
 certificate per person as `certificates.zip`. You can also email each person theirs.
 
 ## Technology
@@ -35,15 +35,29 @@ GROQ_API_KEY=your-groq-key
 Get them free at https://aistudio.google.com/apikey and https://console.groq.com/keys.
 Restart the app after changing `.env`.
 
-- **Detect name position (Gemini):** after choosing a template, click
-  **Detect name position with AI**. Gemini fills in X, Y and the font size; click
-  the preview to adjust. Only the template image is sent.
+- **Find position and style (Gemini):** after choosing a template, click
+  **Find position and style with AI**. Gemini suggests where the name goes, its size, a
+  colour and one of the app's fonts. You can change all of it. Only the template image is sent.
 - **Clean up names (Groq):** when generating, Groq finds the name column, fixes
   capitals, removes titles and blank rows, and joins first/last name
   columns. Names that aren't in their CSV row are dropped, so it can't invent anyone.
   This sends the CSV to Groq with the emails removed. Without a key, or if Groq fails, the "Name" column or the first column is used.
 
 Without the keys, everything else works as before.
+
+## Designing the certificate
+
+The preview shows the longest name from the CSV, once checked, as it will look.
+
+- **Name:** click or drag on the preview to place it. Choose one of 7 fonts, a size and a colour.
+- **Long names:** names wider than the dashed box are made smaller to fit. Change the
+  box's width with **Space for the name**.
+- **QR code and ID:** choose Yes to add them, then drag the code where you want it and set its size.
+
+The fonts are in `app/static/fonts`, with their licences (SIL Open Font License), so
+certificates look the same on every computer. They cover Latin letters only: names in
+Hindi, Marathi and other scripts don't display properly yet. To add a font, put its file
+there and add a line to `FONTS` in `app/design.py`.
 
 ## Checking names and emails
 
@@ -105,11 +119,12 @@ single worker.
 
 ## Certificate ID and QR code
 
-Every certificate gets a short ID and a QR code in its bottom-right corner. The ID,
-name and date are saved in MySQL. Scanning the QR code opens `/verify/<ID>`, which
+If you choose Yes, every certificate gets a short ID and a QR code. The ID, name and
+date are saved in MySQL. If you choose No, nothing is saved, MySQL isn't needed to generate,
+and the certificates can't be checked online later. Scanning the QR code opens `/verify/<ID>`, which
 says whether the certificate is genuine.
 
-MySQL must be running. Add your login to `.env`; the `certify` database and its
+For QR codes, MySQL must be running. Add your login to `.env`; the `certify` database and its
 `certificates` table are created automatically the first time:
 
 ```text
@@ -121,6 +136,22 @@ MYSQL_DATABASE=certify
 
 The QR code links to `SITE_URL` if it is set, or else the address the app was opened at. On `localhost` it only
 works on the same computer; once the app is hosted online, it works anywhere.
+
+## Usage limits
+
+To protect your Gemini and Groq quota, each visitor can only do so much:
+
+| | Per minute | Per day | Everyone, per day |
+|---|---|---|---|
+| Find position and style (Gemini) | 5 | 30 | 200 |
+| Clean names, write message (Groq) | 10 | 100 | 800 |
+| Generate certificates | 10 | 200 | 5000 |
+
+Over Groq's daily limit, the app carries on without AI. Change the numbers in
+`app/limits.py`. Restarting the app resets the counts.
+
+Visitors are told apart by IP address. If your host puts a proxy in front of the app, set
+`FORWARDED_ALLOW_IPS` to the proxy's address, or all visitors will share one limit.
 
 ## CSV format
 
@@ -136,9 +167,11 @@ Priya Patil,priya@example.com
 ## Endpoints
 
 - `GET /view` shows the form.
-- `POST /save` takes `template`, `csv`, `nameX`, `nameY`, `fontSize` and optionally `people`
-  (JSON, `[{"name": "...", "email": "..."}]`), and returns the ZIP, with the batch's ID in the
+- `POST /save` takes `template`, `csv`, `nameX`, `nameY`, `fontSize`, and optionally `font`,
+  `color` (`#rrggbb`), `nameWidth`, `qr` (with `qrX`, `qrY` and `qrSize`) and `people`
+  (JSON, `[{"name": "...", "email": "..."}]`). It returns the ZIP, with the batch's ID in the
   `X-Batch-ID` header. No files are saved on disk.
+- `GET /fonts` returns the fonts to choose from.
 - `POST /people` takes `csv` and returns the names and emails that will be used.
 - `POST /draft` takes `event` and `tone` and returns an email `subject` and `message`.
 - `GET /batches/<ID>` returns who has been emailed.
@@ -146,7 +179,8 @@ Priya Patil,priya@example.com
   and send a test or start sending to everyone. They need a Google sign-in.
 - `GET /auth/google/login`, `/auth/google/callback` and `/auth/google/account`, and
   `POST /auth/google/logout` handle the Google sign-in.
-- `POST /detect` takes `template` and returns the AI-detected `x`, `y` and `font_size`.
+- `POST /detect` takes `template` and returns the suggested `x`, `y`, `font_size`,
+  `name_width`, `font` and `color`.
 - `GET /verify/<ID>` shows whether a certificate ID is genuine.
 
 ## Tests
@@ -161,7 +195,9 @@ Priya Patil,priya@example.com
 app/
   main.py            web app: /view, /save, /detect, input checks
   people.py          reads names and emails from the CSV
+  design.py          the fonts, and where the name and QR code go
   certificates.py    images, ZIP
+  limits.py          usage limits
   mailer.py          emails a batch in the background
   google.py          Google sign-in, sends email from the visitor's Gmail
   ai.py              Gemini name detection, Groq name cleanup and email draft
@@ -170,6 +206,7 @@ app/
     index.html
     style.css
     script.js
+    fonts/           the font files and their licences
     signed-in.js     closes the sign-in popup
 tests/
   test_app.py

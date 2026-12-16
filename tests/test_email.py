@@ -86,7 +86,7 @@ def make(client, *people):
     Image.new("RGB", (800, 600), "white").save(buffer, "PNG")
     response = client.post(
         "/save",
-        data={"nameX": 400, "nameY": 300, "fontSize": 40,
+        data={"nameX": 400, "nameY": 300, "fontSize": 40, "qr": True, "qrX": 700, "qrY": 500, "qrSize": 100,
               "people": json.dumps([{"name": name, "email": email} for name, email in people])},
         files={"template": ("t.png", buffer.getvalue()), "csv": ("n.csv", b"unused")},
     )

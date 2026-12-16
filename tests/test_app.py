@@ -7,6 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app import certificates
+from app.design import FONTS, Design
+from app.limits import DAY, Limit
 from app.main import app
 
 client = TestClient(app)
@@ -66,6 +69,10 @@ def test_generates_centred_certificates_zip():
         ({"nameX": -1}, "Coordinates must be positive."),
         ({"fontSize": 0}, "Font size must be between 1 and 200."),
         ({"fontSize": 201}, "Font size must be between 1 and 200."),
+        ({"nameX": 800}, "The name's position is outside the template."),
+        ({"font": "../../etc/passwd"}, "Choose a font from the list."),
+        ({"color": "red"}, "The colour must look like #1a2b3c."),
+        ({"qr": True, "qrSize": 20}, "The QR code must be at least 80 pixels wide, or phones can't scan it."),
     ],
 )
 def test_rejects_bad_input(fields, message):
@@ -113,16 +120,71 @@ def test_nothing_is_saved_on_disk():
 
 
 def test_certificates_get_an_id_qr_code_and_verify_page(fake_database):
-    response = save(people=people("Priya Patil"))
+    response = save(people=people("Priya Patil"), qr=True, qrX=700, qrY=500, qrSize=100)
     image = Image.open(zipfile.ZipFile(io.BytesIO(response.content)).open("Priya_Patil_Certificate.png"))
-    # The QR code sits in the bottom-right corner of the 800x600 test template.
-    corner = image.convert("L").crop((600, 400, 800, 600))
-    assert corner.getextrema()[0] < 50  # it has dark QR squares
+    # The box is 100 wide and 114 tall, centred on (700, 500).
+    outside = image.convert("L")
+    box = outside.crop((650, 443, 750, 557))
+    assert box.getextrema()[0] < 50  # it has dark QR squares
+    assert box.crop((0, 95, 100, 114)).getextrema()[0] < 50  # and the ID under them
+    outside.paste(255, (650, 443, 750, 557))
+    assert outside.crop((400, 350, 800, 600)).getextrema()[0] == 255  # nothing outside the box
 
     (certificate_id,) = fake_database  # the one ID that was saved
     page = client.get(f"/verify/{certificate_id.lower()}")
     assert "Genuine certificate" in page.text and "Priya Patil" in page.text
     assert "Not found" in client.get("/verify/NOSUCHID").text
+
+
+def test_no_qr_code_unless_asked(fake_database):
+    response = save(people=people("Priya Patil"))
+    image = Image.open(zipfile.ZipFile(io.BytesIO(response.content)).open("Priya_Patil_Certificate.png"))
+    assert image.convert("L").crop((0, 350, 800, 600)).getextrema()[0] == 255  # blank below the name
+    assert fake_database == {}
+
+
+def test_qr_code_stays_on_the_template():
+    template = Image.new("RGB", (800, 600), "red")
+    for x, y, corner in [(0, 0, (0, 0)), (5000, 5000, (799, 599))]:
+        certificate = template.copy()
+        certificates.add_qr_code(certificate, certificates.QrCode(x, y, 100), "3F9A1C2B", "http://x/verify/3F9A1C2B")
+        assert certificate.getpixel(corner) == (255, 255, 255)
+        left, top, right, bottom = certificate.getchannel("G").getbbox()
+        assert (right - left, bottom - top) == (100, 114)
+
+
+def test_fonts_for_the_preview_can_be_downloaded():
+    fonts = client.get("/fonts").json()["fonts"]
+    assert [font["name"] for font in fonts] == list(FONTS)
+    assert all(client.get(font["url"]).status_code == 200 for font in fonts)
+
+
+@pytest.mark.parametrize("font", FONTS)
+def test_long_names_shrink_to_fit_in_the_chosen_colour(font):
+    design = Design(400, 300, 60, font, "#ff0000", name_width=300)
+    name = "Venkatanarasimharajuvaripeta Subramaniam"
+    assert certificates.fit_font("Al", design, 800).size == 60  # short names keep their size
+    assert certificates.fit_font(name, design, 800).getlength(name) <= 300
+    near_edge = Design(60, 300, 60, font)
+    assert certificates.fit_font(name, near_edge, 800).getlength(name) <= 120
+
+    image = Image.open(io.BytesIO(certificates.create_certificate(
+        Image.new("RGB", (800, 600), "white"), design, name, "ID", "url"
+    )))
+    red, green, _ = image.getextrema()
+    assert red == (255, 255) and green[0] < 60  # thin strokes are softened, so not exactly 0
+
+
+def test_limits(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("app.limits.time.time", lambda: now[0])
+    limit = Limit(per_minute=2, per_day=3, everyone_per_day=4)
+    assert [limit.check("a") for _ in range(3)] == [None, None, "minute"]
+    now[0] += 61
+    assert [limit.check("a") for _ in range(2)] == [None, "day"]
+    assert [limit.check("b") for _ in range(2)] == [None, "day"]  # everyone together is at 4
+    now[0] += DAY + 1
+    assert limit.check("b") is None
 
 
 def test_save_reports_mysql_problems(monkeypatch):
@@ -132,6 +194,6 @@ def test_save_reports_mysql_problems(monkeypatch):
         raise database.DatabaseError("Access denied")
 
     monkeypatch.setattr(database, "save_certificates", broken)
-    response = save()
+    response = save(qr=True, qrX=700, qrY=500, qrSize=100)
     assert response.status_code == 503
     assert "MYSQL_" in response.json()["detail"]

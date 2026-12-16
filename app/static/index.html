@@ -9,15 +9,42 @@
 <body>
     <form id="makeForm" novalidate>
         <h1>Certify</h1>
-        <p>Upload a template and a CSV, then click the preview where the name should go.</p>
+        <p>Upload a template and a CSV, then place the name on the preview.</p>
 
         <label>Template <input type="file" name="template" id="template"></label>
-        <div id="preview" hidden>
-            <img id="image" alt="Certificate template preview">
-            <span id="dot" hidden></span>
+        <div id="design" hidden>
+            <canvas id="preview" role="img" aria-label="Preview of the certificate"></canvas>
+            <p id="hint"></p>
+            <button type="button" id="detect" class="small">Find position and style with AI</button>
+            <p id="status" role="status"></p>
+
+            <h2>Name</h2>
+            <div class="row">
+                <label>Font <select name="font" id="font"></select></label>
+                <label>Font size <input type="number" name="fontSize" id="fontSize" min="1" max="200"></label>
+                <label>Colour <input type="color" name="color" id="color" value="#000000"></label>
+            </div>
+            <label>Space for the name (longer names are made smaller to fit)
+                <input type="range" name="nameWidth" id="nameWidth"></label>
+            <div class="row">
+                <label>X position <input type="number" name="nameX" id="nameX" min="0"></label>
+                <label>Y position <input type="number" name="nameY" id="nameY" min="0"></label>
+            </div>
+
+            <fieldset>
+                <legend>Add a QR code and ID to each certificate?</legend>
+                <label><input type="radio" name="qr" id="qrNo" value="false" checked> No</label>
+                <label><input type="radio" name="qr" id="qrYes" value="true"> Yes</label>
+            </fieldset>
+            <p id="qrNote"></p>
+            <div id="qrBox" hidden>
+                <label>QR code size <input type="range" name="qrSize" id="qrSize"></label>
+                <div class="row">
+                    <label>QR X position <input type="number" name="qrX" id="qrX" min="0"></label>
+                    <label>QR Y position <input type="number" name="qrY" id="qrY" min="0"></label>
+                </div>
+            </div>
         </div>
-        <button type="button" id="detect" hidden>Detect name position with AI</button>
-        <p id="status"></p>
 
         <label>CSV <input type="file" name="csv" id="csv"></label>
         <button type="button" id="check" hidden>Check names and emails</button>
@@ -31,9 +58,6 @@
             </div>
             <button type="button" id="addPerson" class="small">Add person</button>
         </div>
-        <label>X Coordinate <input type="number" name="nameX" id="nameX" value="0"></label>
-        <label>Y Coordinate <input type="number" name="nameY" id="nameY" value="0"></label>
-        <label>Font Size <input type="number" name="fontSize" id="fontSize" value="0"></label>
 
         <button id="generate">Generate Certificates</button>
         <p id="generateStatus" role="status"></p>

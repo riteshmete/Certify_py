@@ -44,11 +44,9 @@ button {
     cursor: pointer;
 }
 
-#preview { position: relative; }
-
 button:disabled { opacity: .5; cursor: default; }
 
-#detect, #check, .small { margin-top: 10px; background: #1d1d1f; }
+#check, .small { margin-top: 10px; background: #1d1d1f; }
 
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 
@@ -58,20 +56,29 @@ button:disabled { opacity: .5; cursor: default; }
 
 .link { display: inline; margin: 0; padding: 0; background: none; color: #0071e3; text-decoration: underline; }
 
-#signInStatus, #status, #generateStatus, #draftStatus, #sendStatus, #peopleNote { color: #6e6e73; }
+#hint, #qrNote, #signInStatus, #status, #generateStatus, #draftStatus, #sendStatus, #peopleNote { color: #6e6e73; }
 
-#image { display: block; width: 100%; cursor: crosshair; }
+#preview { display: block; width: 100%; cursor: crosshair; touch-action: none; }
 
-#dot {
-    position: absolute;
-    width: 10px;
-    height: 10px;
-    border: 2px solid white;
-    border-radius: 50%;
-    background: red;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}
+#design h2 { margin-top: 30px; font-size: 1.1em; text-align: left; }
+
+.row { display: flex; gap: 15px; }
+
+.row label { flex: 1; min-width: 0; margin-top: 0; }
+
+input[type=range] { padding: 0; }
+
+input[type=color] { height: 43px; padding: 5px; }
+
+fieldset { display: flex; flex-wrap: wrap; gap: 5px 25px; margin: 25px 0 0; padding: 0; border: 0; }
+
+legend { margin-bottom: 8px; font-size: 1.1em; font-weight: bold; }
+
+fieldset label { margin: 0; }
+
+input[type=radio] { width: auto; margin: 0 5px 0 0; }
+
+#qrNote { text-align: left; }
 
 .scroll { max-height: 350px; overflow: auto; }
 

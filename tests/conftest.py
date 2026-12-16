@@ -9,6 +9,15 @@ def no_real_ai(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fresh_limits():
+    """Every test starts with no uses counted."""
+    from app import limits
+
+    for limit in (limits.detect_limit, limits.groq_limit, limits.generate_limit):
+        limit.reset()
+
+
+@pytest.fixture(autouse=True)
 def no_real_email(monkeypatch):
     """Tests never connect to Google unless a test puts in a fake."""
     from app import google, mailer

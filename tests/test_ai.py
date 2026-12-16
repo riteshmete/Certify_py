@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import ai
+from app import ai, limits
 from app.main import app
 
 client = TestClient(app)
@@ -28,6 +28,8 @@ def fake_gemini(monkeypatch):
     requests = []
 
     def install(**box):
+        box = {"font": "Lato", "color": "#000000"} | box
+
         def generate_content(**request):
             requests.append(request)
             return SimpleNamespace(parsed=ai.NameBox(**box))
@@ -41,12 +43,40 @@ def fake_gemini(monkeypatch):
 
 
 def test_detect_converts_box_to_pixels(fake_gemini):
-    requests = fake_gemini(found=True, ymin=480, xmin=250, ymax=540, xmax=750)
+    requests = fake_gemini(
+        found=True, ymin=480, xmin=250, ymax=540, xmax=750, font="Great Vibes", color="#B08D57"
+    )
     response = detect(png(1600, 1000))
     assert response.status_code == 200
     # Centre of the box: x = 500/1000 * 1600, y = 510/1000 * 1000; font size = 60/1000 * 1000.
-    assert response.json() == {"x": 800, "y": 510, "font_size": 60}
+    assert response.json() == {
+        "x": 800, "y": 510, "font_size": 60, "name_width": 800, "font": "Great Vibes", "color": "#b08d57",
+    }
     assert requests[0]["model"] == "gemini-3.5-flash"
+
+
+def test_detect_ignores_styles_that_cannot_be_used(fake_gemini):
+    fake_gemini(found=True, ymin=0, xmin=0, ymax=10, xmax=10, font="Comic Sans", color="gold")
+    result = detect().json()
+    assert (result["font"], result["color"]) == ("Lato", "#000000")
+
+
+def test_detect_is_limited(fake_gemini):
+    requests = fake_gemini(found=True, ymin=0, xmin=0, ymax=10, xmax=10)
+    codes = [detect().status_code for _ in range(6)]
+    assert codes == [200] * 5 + [429]
+    assert "wait a minute" in detect().json()["detail"]
+    assert len(requests) == 5  # Gemini wasn't asked again
+
+
+def test_names_still_work_when_groq_is_used_up_for_today(fake_groq, monkeypatch):
+    prompts = fake_groq(named(r1="Aarav Sharma"))
+    monkeypatch.setattr(limits.groq_limit, "per_day", 1)
+    for _ in range(2):
+        response = client.post("/people", files={"csv": ("n.csv", "Name\naarav sharma\n")})
+        assert response.status_code == 200
+    assert response.json()["people"][0]["name"] == "aarav sharma"  # read plainly
+    assert len(prompts) == 1
 
 
 def test_detect_sends_a_smaller_copy_of_large_images(fake_gemini):

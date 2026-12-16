@@ -1,4 +1,4 @@
-"""AI helpers: Gemini finds where the name goes, Groq cleans up names and drafts the email."""
+"""AI helpers: Gemini finds where the name goes and a style for it, Groq cleans up names and drafts the email."""
 
 import csv
 import io
@@ -11,6 +11,8 @@ from google.genai import types
 from groq import Groq
 from PIL import Image
 from pydantic import BaseModel
+
+from app.design import COLOR, DEFAULT_FONT, FONTS, MAX_FONT_SIZE
 
 # Read GEMINI_API_KEY and GROQ_API_KEY from the .env file in the project folder.
 load_dotenv(Path(__file__).parent.parent / ".env")
@@ -25,19 +27,26 @@ class NameBox(BaseModel):
     xmin: int
     ymax: int
     xmax: int
+    font: str
+    color: str
 
 
-DETECT_PROMPT = """This is a certificate template. Find the empty line or space where the
+DETECT_PROMPT = f"""This is a certificate template. Find the empty line or space where the
 recipient's name should be written. Give the box that a printed name should fill there:
 as wide as the empty space, as tall as the letters, sitting just above any line.
-Use a 0-1000 scale for the coordinates. If there is no place for a name, set found to false."""
+Use a 0-1000 scale for the coordinates. If there is no place for a name, set found to false.
+
+Also choose how the name should look, to suit the template's own lettering and colours:
+- font: exactly one of these names: {"; ".join(f"{font.name} ({font.style})" for font in FONTS.values())}.
+- color: as #RRGGBB. Prefer a colour already used in the template, but it must be easy to
+  read on the background where the name goes."""
 
 
 MODEL = "gemini-3.5-flash"  # accurate and quicker than newer models on the free tier
 
 
 def detect_name_position(image: Image.Image) -> dict | None:
-    """Return x, y and font size for the name in the image's pixels, or None if not found."""
+    """Return where the name goes, in the image's pixels, and how it should look. None if not found."""
     width, height = image.size
 
     # Send a smaller copy: the answer is on a 0-1000 scale, so the size doesn't matter.
@@ -60,7 +69,11 @@ def detect_name_position(image: Image.Image) -> dict | None:
     return {
         "x": round((box.xmin + box.xmax) / 2 * width / 1000),
         "y": round((box.ymin + box.ymax) / 2 * height / 1000),
-        "font_size": min(max(round((box.ymax - box.ymin) * height / 1000), 1), 200),
+        "font_size": min(max(round((box.ymax - box.ymin) * height / 1000), 1), MAX_FONT_SIZE),
+        "name_width": max(round((box.xmax - box.xmin) * width / 1000), 1),
+        # Don't trust the AI to stick to the list or the format.
+        "font": box.font if box.font in FONTS else DEFAULT_FONT,
+        "color": box.color.lower() if COLOR.fullmatch(box.color) else "#000000",
     }
 
 

@@ -1,46 +1,213 @@
 const get = (id) => document.getElementById(id);
 
-// Show the chosen template.
-get("template").onchange = (event) => {
+// ---------- Design and live preview ----------
+
+let template = null; // the template image, once it has loaded
+let fonts = {}; // name: { name, url, cap_height }
+
+const value = (id) => Number(get(id).value);
+
+// The fonts come from the server, so the preview uses the same files as the certificates.
+async function loadFonts() {
+    const response = await fetch("/fonts");
+    for (const font of (await response.json()).fonts) {
+        fonts[font.name] = font;
+        get("font").add(new Option(font.name));
+        const face = new FontFace(font.name, `url(${font.url})`);
+        document.fonts.add(face);
+        face.load().then(draw);
+    }
+}
+loadFonts();
+
+get("template").onchange = async (event) => {
     const file = event.target.files[0];
-    get("preview").hidden = get("detect").hidden = !file;
-    get("dot").hidden = true;
+    template = null;
+    get("design").hidden = true;
     get("status").textContent = "";
-    if (file) get("image").src = URL.createObjectURL(file);
+    if (!file) return;
+    const image = new Image();
+    image.src = URL.createObjectURL(file);
+    try {
+        await image.decode();
+    } catch {
+        alert("This file isn't an image that can be used as a template.");
+        return;
+    }
+    if (get("template").files[0] !== file) return; // another one was chosen meanwhile
+    template = image;
+
+    // Start with the name in the middle and the QR code in the bottom-right corner.
+    const { naturalWidth: width, naturalHeight: height } = image;
+    const setRange = (id, min, max, start) => Object.assign(get(id), { min, max, value: start });
+    setRange("nameWidth", Math.round(width / 10), width, Math.round(width * 0.7));
+    setRange("qrSize", 80, Math.max(Math.round(width * 0.4), 81), Math.max(Math.round(width / 8), 80));
+    get("nameX").value = Math.round(width / 2);
+    get("nameY").value = Math.round(height / 2);
+    get("fontSize").value = Math.min(Math.max(Math.round(height / 15), 1), 200);
+    get("qrX").value = Math.round(width * 0.96 - value("qrSize") / 2);
+    get("qrY").value = Math.round(height * 0.94 - value("qrSize") * 0.57);
+    get("design").hidden = false;
+    draw();
 };
 
-// Put the name at (x, y) on the full-size image and mark it on the preview.
-function place(x, y) {
-    const image = get("image");
-    get("nameX").value = x;
-    get("nameY").value = y;
-    get("dot").style.left = x * image.width / image.naturalWidth + "px";
-    get("dot").style.top = y * image.height / image.naturalHeight + "px";
-    get("dot").hidden = false;
+// The QR code's white box, kept on the template like the server does.
+function qrBox() {
+    const { naturalWidth: width, naturalHeight: height } = template;
+    const size = Math.min(value("qrSize"), width, Math.floor(height / 1.14));
+    const tall = Math.round(size * 1.14);
+    return {
+        size, tall,
+        left: Math.min(Math.max(value("qrX") - size / 2, 0), width - size),
+        top: Math.min(Math.max(value("qrY") - tall / 2, 0), height - tall),
+    };
 }
 
-get("image").onclick = (event) => {
-    const image = event.target;
-    place(
-        Math.round(event.offsetX * image.naturalWidth / image.width),
-        Math.round(event.offsetY * image.naturalHeight / image.height),
-    );
-};
+// Preview the longest name, since that is the one that may not fit.
+function sampleName() {
+    const names = readPeople().map((person) => person.name).filter(Boolean);
+    return names.reduce((longest, name) => name.length > longest.length ? name : longest, "") || "Aarav Sharma";
+}
 
-// Ask the server, which asks Gemini, where the name should go.
+// Draw the certificate as the server will. Positions are in the template's own pixels.
+function draw() {
+    get("qrBox").hidden = !get("qrYes").checked;
+    get("qrNote").textContent = get("qrYes").checked
+        ? "Scanning the code shows that the certificate is genuine."
+        : "Without them, nobody can check online that a certificate is genuine.";
+    get("hint").textContent = get("qrYes").checked
+        ? "Click or drag to place the name. Drag the QR code to move it."
+        : "Click or drag to place the name.";
+    const font = fonts[get("font").value];
+    if (!template || !font) return;
+
+    const { naturalWidth: width, naturalHeight: height } = template;
+    const canvas = get("preview");
+    const scale = Math.min(1, 1400 / width); // big templates don't need a big preview
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const pen = canvas.getContext("2d");
+    pen.scale(scale, scale);
+    pen.fillStyle = "black"; // shows through transparent areas, as on the certificates
+    pen.fillRect(0, 0, width, height);
+    pen.drawImage(template, 0, 0, width, height);
+
+    // The name, made smaller if it is too wide.
+    const x = value("nameX"), y = value("nameY"), name = sampleName();
+    const space = Math.min(value("nameWidth"), 2 * Math.min(x, width - x) * 0.95);
+    let size = value("fontSize");
+    const setFont = (family, pixels) => { pen.font = `${pixels}px "${family}"`; };
+    pen.textRendering = "optimizeSpeed"; // spaces letters like the server
+    pen.textAlign = "center";
+    setFont(font.name, size);
+    const wide = pen.measureText(name).width;
+    if (wide > space) size = Math.max(Math.floor(size * space / wide), 1);
+    setFont(font.name, size);
+    pen.fillStyle = get("color").value;
+    pen.fillText(name, x, y + font.cap_height * size / 2);
+
+    // A dashed box shows the space for the name. It isn't on the certificates.
+    if (space > 0) {
+        const tall = value("fontSize") * 1.4;
+        pen.strokeStyle = "#0071e3";
+        pen.lineWidth = width / 500;
+        pen.setLineDash([width / 100, width / 150]);
+        pen.strokeRect(x - space / 2, y - tall / 2, space, tall);
+    }
+
+    if (get("qrYes").checked) {
+        const { size: side, tall, left, top } = qrBox();
+        pen.fillStyle = "white";
+        pen.fillRect(left, top, side, tall);
+        drawSampleQr(pen, left + side * 0.1, top + side * 0.1, side * 0.8);
+        setFont("Lato", side * 0.1);
+        pen.fillText("ID: 3F9A1C2B", left + side / 2, top + side * 1.04 + fonts.Lato.cap_height * side * 0.05);
+    }
+}
+
+// Something that looks like a QR code. Each certificate gets its own real one.
+function drawSampleQr(pen, left, top, side) {
+    const cells = 25, cell = side / cells;
+    pen.fillStyle = "black";
+    const square = (column, row, count) =>
+        pen.fillRect(left + column * cell, top + row * cell, count * cell, count * cell);
+    for (let row = 0; row < cells; row++) {
+        for (let column = 0; column < cells; column++) {
+            const corner = (row < 8 && (column < 8 || column > 16)) || (row > 16 && column < 8);
+            if (!corner && (row * 7 + column * 11 + row * column) % 5 < 2) square(column, row, 1);
+        }
+    }
+    for (const [column, row] of [[0, 0], [18, 0], [0, 18]]) {
+        square(column, row, 7);
+        pen.fillStyle = "white";
+        square(column + 1, row + 1, 5);
+        pen.fillStyle = "black";
+        square(column + 2, row + 2, 3);
+    }
+}
+
+// ---------- Placing things on the preview ----------
+
+let dragging = null; // which fields to move, and how far the pointer is from their position
+
+function pointerPosition(event) {
+    const box = get("preview").getBoundingClientRect();
+    return {
+        x: (event.clientX - box.left) * template.naturalWidth / box.width,
+        y: (event.clientY - box.top) * template.naturalHeight / box.height,
+    };
+}
+
+function movePlaced(event) {
+    const { x, y } = pointerPosition(event);
+    const inside = (number, max) => Math.round(Math.min(Math.max(number, 1), max - 1));
+    get(dragging.x).value = inside(x + dragging.dx, template.naturalWidth);
+    get(dragging.y).value = inside(y + dragging.dy, template.naturalHeight);
+    draw();
+    formChanged();
+}
+
+// Dragging the QR code moves it; anywhere else places the name.
+get("preview").onpointerdown = (event) => {
+    const { x, y } = pointerPosition(event);
+    dragging = { x: "nameX", y: "nameY", dx: 0, dy: 0 };
+    if (get("qrYes").checked) {
+        const { size, tall, left, top } = qrBox();
+        if (x >= left && x <= left + size && y >= top && y <= top + tall) {
+            dragging = { x: "qrX", y: "qrY", dx: left + size / 2 - x, dy: top + tall / 2 - y };
+        }
+    }
+    get("preview").setPointerCapture(event.pointerId);
+    movePlaced(event);
+};
+get("preview").onpointermove = (event) => { if (dragging) movePlaced(event); };
+get("preview").onpointerup = get("preview").onpointercancel = () => { dragging = null; };
+
+get("design").addEventListener("input", draw);
+
+// Ask the server, which asks Gemini, where the name should go and how it should look.
 get("detect").onclick = async () => {
-    get("status").textContent = "Detecting...";
+    const file = get("template").files[0];
     const form = new FormData();
-    form.append("template", get("template").files[0]);
+    form.append("template", file);
+    get("detect").disabled = true;
+    get("status").textContent = "Looking at your template...";
     try {
-        const response = await fetch("/detect", { method: "POST", body: form });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail);
-        place(result.x, result.y);
+        const result = await (await post("/detect", form)).json();
+        if (get("template").files[0] !== file) return; // another template was chosen meanwhile
+        get("nameX").value = result.x;
+        get("nameY").value = result.y;
         get("fontSize").value = result.font_size;
-        get("status").textContent = "Done. Click the preview to adjust.";
+        get("nameWidth").value = result.name_width;
+        get("font").value = result.font;
+        get("color").value = result.color;
+        draw();
+        formChanged();
+        get("status").textContent = `Suggested: ${result.font}, size ${result.font_size}. Change anything you like.`;
     } catch (error) {
         get("status").textContent = error.message;
+    } finally {
+        get("detect").disabled = false;
     }
 };
 
@@ -61,6 +228,7 @@ get("csv").onchange = () => {
     get("check").hidden = !get("csv").files[0];
     get("peopleBox").hidden = true;
     get("people").replaceChildren();
+    draw();
 };
 
 function addPerson(name, email) {
@@ -90,6 +258,7 @@ function readPeople() {
 
 // Highlight missing and wrong emails, unless the CSV has no emails at all.
 function checkEmails() {
+    draw(); // the longest name may have changed
     const valid = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
     const people = readPeople();
     const anyEmails = people.some((person) => person.email);
@@ -150,7 +319,6 @@ function formChanged() {
 }
 
 get("makeForm").addEventListener("input", formChanged);
-for (const id of ["image", "detect"]) get(id).addEventListener("click", formChanged);
 
 get("makeForm").onsubmit = async (event) => {
     event.preventDefault();

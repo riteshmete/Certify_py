@@ -14,6 +14,8 @@ from pydantic import TypeAdapter, ValidationError
 
 from app import ai, database, google, mailer
 from app.certificates import Batch, CertificateError, generate_certificates, load_template
+from app.design import COLOR, DEFAULT_FONT, FONTS, MAX_FONT_SIZE, Design, QrCode
+from app.limits import Limit, detect_limit, generate_limit, groq_limit
 from app.people import Person, match_emails, plain_names, read_rows, valid_email, without_emails
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -45,6 +47,24 @@ def view(request: Request):
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/fonts")
+def fonts():
+    """The fonts to choose from, with what the page needs to preview them."""
+    return {"fonts": [
+        {"name": font.name, "url": f"/static/fonts/{font.file}", "cap_height": font.cap_height}
+        for font in FONTS.values()
+    ]}
+
+
+def too_many(limit: Limit, request: Request) -> str | None:
+    """Count one use by this visitor. Returns "minute" or "day" if that is over the limit."""
+    return limit.check(request.client.host if request.client else "")
+
+
+def wait_a_minute() -> HTTPException:
+    return HTTPException(429, "That's a lot of requests. Please wait a minute and try again.")
+
+
 @app.post("/save")
 def save(
     request: Request,
@@ -53,6 +73,13 @@ def save(
     name_x: int = Form(..., alias="nameX"),
     name_y: int = Form(..., alias="nameY"),
     font_size: int = Form(..., alias="fontSize"),
+    font: str = Form(DEFAULT_FONT),
+    color: str = Form("#000000"),
+    name_width: int = Form(0, alias="nameWidth"),
+    qr: bool = Form(False),
+    qr_x: int = Form(0, alias="qrX"),
+    qr_y: int = Form(0, alias="qrY"),
+    qr_size: int = Form(0, alias="qrSize"),
     checked_people: str = Form("", alias="people"),
 ):
     if not template or not template.size:
@@ -61,8 +88,18 @@ def save(
         raise HTTPException(400, "CSV file is required.")
     if name_x < 0 or name_y < 0:
         raise HTTPException(400, "Coordinates must be positive.")
-    if not 1 <= font_size <= 200:
-        raise HTTPException(400, "Font size must be between 1 and 200.")
+    if not 1 <= font_size <= MAX_FONT_SIZE:
+        raise HTTPException(400, f"Font size must be between 1 and {MAX_FONT_SIZE}.")
+    if font not in FONTS:
+        raise HTTPException(400, "Choose a font from the list.")
+    if not COLOR.fullmatch(color):
+        raise HTTPException(400, "The colour must look like #1a2b3c.")
+    if name_width < 0:
+        raise HTTPException(400, "The name's width must be positive.")
+    if qr and qr_size < 80:
+        raise HTTPException(400, "The QR code must be at least 80 pixels wide, or phones can't scan it.")
+    if too_many(generate_limit, request):
+        raise wait_a_minute()
 
     # Use the people the user checked on the page; otherwise read them from the CSV.
     if checked_people:
@@ -72,14 +109,17 @@ def save(
             raise HTTPException(400, "The list of people is not valid.")
         people = [Person(name=p.name.strip(), email=p.email.strip()) for p in people if p.name.strip()]
     else:
-        people = get_people(csv)
+        people = get_people(csv, request)
     if not people:
         raise HTTPException(400, "CSV contains no student names.")
 
     try:
+        design = Design(
+            name_x, name_y, font_size, font, color, name_width, QrCode(qr_x, qr_y, qr_size) if qr else None
+        )
         # The QR codes link back to this site.
         site_url = (os.getenv("SITE_URL") or str(request.base_url)).rstrip("/")
-        zip_file, batch = generate_certificates(template.file, people, name_x, name_y, font_size, site_url)
+        zip_file, batch = generate_certificates(template.file, people, design, site_url)
     except CertificateError as e:
         raise HTTPException(400, str(e))
     except database.DatabaseError as e:
@@ -102,14 +142,14 @@ def save(
 
 
 @app.post("/people")
-def people(csv: UploadFile | None = File(None)):
+def people(request: Request, csv: UploadFile | None = File(None)):
     """Return the names and emails that would be used, so the user can check them."""
     if not csv or not csv.size:
         raise HTTPException(400, "CSV file is required.")
-    return {"people": get_people(csv)}
+    return {"people": get_people(csv, request)}
 
 
-def get_people(csv: UploadFile) -> list[Person]:
+def get_people(csv: UploadFile, request: Request) -> list[Person]:
     """Read the CSV. Groq cleans the names if its key is set; emails never go to the AI."""
     try:
         rows = read_rows(csv.file.read().decode("utf-8-sig", errors="replace"))
@@ -117,7 +157,7 @@ def get_people(csv: UploadFile) -> list[Person]:
         raise HTTPException(400, "The CSV file can't be read.")
 
     names = {}
-    if os.getenv("GROQ_API_KEY"):
+    if can_use_groq(request):
         try:
             names = ai.clean_names(without_emails(rows))
         except Exception as e:
@@ -125,10 +165,20 @@ def get_people(csv: UploadFile) -> list[Person]:
     return match_emails(rows, names or plain_names(rows))
 
 
+def can_use_groq(request: Request) -> bool:
+    """Whether to use Groq. Over the daily limit the app works without it, as if no key was set."""
+    if not os.getenv("GROQ_API_KEY"):
+        return False
+    over = too_many(groq_limit, request)
+    if over == "minute":
+        raise wait_a_minute()
+    return not over
+
+
 @app.post("/draft")
-def draft(event: str = Form(...), tone: str = Form("friendly")):
+def draft(request: Request, event: str = Form(...), tone: str = Form("friendly")):
     """Draft the email with Groq, or give a plain one if that isn't possible."""
-    if os.getenv("GROQ_API_KEY"):
+    if can_use_groq(request):
         try:
             return ai.draft_email(event, tone) | {"ai": True}
         except Exception as e:
@@ -217,7 +267,7 @@ def batch_status(batch_id: str, request: Request):
     return {
         "sending": sending,
         "error": batch.error,
-        "local_links": is_local(batch.site_url),
+        "local_links": batch.design.qr is not None and is_local(batch.site_url),
         "people": [
             {"name": c.name, "email": c.email, "status": c.status or ("" if valid_email(c.email) else "no valid email")}
             for c in batch.certificates
@@ -252,8 +302,8 @@ def send(batch_id: str, request: Request, subject: str = Form(""), message: str 
 
 
 @app.post("/detect")
-def detect(template: UploadFile | None = File(None)):
-    """Ask Gemini where the name should go on the template."""
+def detect(request: Request, template: UploadFile | None = File(None)):
+    """Ask Gemini where the name should go on the template, and how it should look."""
     if not template or not template.size:
         raise HTTPException(400, "Template image is required.")
     try:
@@ -262,6 +312,12 @@ def detect(template: UploadFile | None = File(None)):
         raise HTTPException(400, str(e))
     if not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(503, "AI detection isn't set up: add GEMINI_API_KEY to the .env file and restart the app.")
+
+    over = too_many(detect_limit, request)
+    if over == "day":
+        raise HTTPException(429, "The AI has reached its limit for today. Click the preview to place the name instead.")
+    if over:
+        raise wait_a_minute()
 
     try:
         position = ai.detect_name_position(image)
