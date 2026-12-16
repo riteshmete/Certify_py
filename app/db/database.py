@@ -2,13 +2,14 @@
 
 import os
 from datetime import date
-from pathlib import Path
 
 import mysql.connector
 from dotenv import load_dotenv
 
+from app.core.config import ENV_FILE
+
 # Read the MYSQL_... settings from the .env file in the project folder.
-load_dotenv(Path(__file__).parent.parent / ".env")
+load_dotenv(ENV_FILE)
 
 DatabaseError = mysql.connector.Error  # what MySQL raises if it is down or the password is wrong
 

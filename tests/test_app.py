@@ -7,10 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import certificates
-from app.design import FONTS, Design
-from app.limits import DAY, Limit
+from app.core.limits import DAY, Limit
 from app.main import app
+from app.models.design import FONTS, Design
+from app.services import certificates
 
 client = TestClient(app)
 
@@ -177,7 +177,7 @@ def test_long_names_shrink_to_fit_in_the_chosen_colour(font):
 
 def test_limits(monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr("app.limits.time.time", lambda: now[0])
+    monkeypatch.setattr("app.core.limits.time.time", lambda: now[0])
     limit = Limit(per_minute=2, per_day=3, everyone_per_day=4)
     assert [limit.check("a") for _ in range(3)] == [None, None, "minute"]
     now[0] += 61
@@ -188,7 +188,7 @@ def test_limits(monkeypatch):
 
 
 def test_save_reports_mysql_problems(monkeypatch):
-    from app import database
+    from app.db import database
 
     def broken(pairs):
         raise database.DatabaseError("Access denied")

@@ -4,10 +4,11 @@ import re
 import threading
 from email.message import EmailMessage
 
-from app import database, google
-from app.certificates import Batch, Certificate
-from app.google import Account
-from app.people import valid_email
+from app.db import database
+from app.services import google
+from app.services.certificates import Batch, Certificate
+from app.services.google import Account
+from app.services.people import valid_email
 
 MAX_BATCHES = 20  # for all visitors together
 

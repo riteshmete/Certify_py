@@ -3,7 +3,6 @@
 import csv
 import io
 import json
-from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
@@ -12,10 +11,11 @@ from groq import Groq
 from PIL import Image
 from pydantic import BaseModel
 
-from app.design import COLOR, DEFAULT_FONT, FONTS, MAX_FONT_SIZE
+from app.core.config import ENV_FILE
+from app.models.design import COLOR, DEFAULT_FONT, FONTS, MAX_FONT_SIZE
 
 # Read GEMINI_API_KEY and GROQ_API_KEY from the .env file in the project folder.
-load_dotenv(Path(__file__).parent.parent / ".env")
+load_dotenv(ENV_FILE)
 
 
 # ---------- Gemini: where should the name go? ----------

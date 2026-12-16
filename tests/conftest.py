@@ -11,7 +11,7 @@ def no_real_ai(monkeypatch):
 @pytest.fixture(autouse=True)
 def fresh_limits():
     """Every test starts with no uses counted."""
-    from app import limits
+    from app.core import limits
 
     for limit in (limits.detect_limit, limits.groq_limit, limits.generate_limit):
         limit.reset()
@@ -20,7 +20,7 @@ def fresh_limits():
 @pytest.fixture(autouse=True)
 def no_real_email(monkeypatch):
     """Tests never connect to Google unless a test puts in a fake."""
-    from app import google, mailer
+    from app.services import google, mailer
 
     def blocked(*args, **kwargs):
         raise AssertionError("A test tried to connect to Google.")
@@ -36,7 +36,7 @@ def no_real_email(monkeypatch):
 @pytest.fixture(autouse=True)
 def fake_database(monkeypatch):
     """Tests keep certificate IDs in a dictionary instead of MySQL."""
-    from app import database
+    from app.db import database
 
     saved = {}
     monkeypatch.setattr(database, "save_certificates", lambda pairs: saved.update(pairs))

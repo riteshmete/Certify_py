@@ -8,9 +8,9 @@ from typing import BinaryIO
 import qrcode
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from app import database
-from app.design import DEFAULT_FONT, FONTS, Design, QrCode
-from app.people import Person
+from app.db import database
+from app.models.design import DEFAULT_FONT, FONTS, Design, QrCode
+from app.services.people import Person
 
 class CertificateError(Exception):
     """The uploaded files cannot be turned into certificates."""

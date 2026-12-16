@@ -6,8 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import ai, limits
+from app.core import limits
 from app.main import app
+from app.services import ai
 
 client = TestClient(app)
 

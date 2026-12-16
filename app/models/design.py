@@ -2,11 +2,12 @@
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from PIL import ImageFont
 
-FONT_DIR = Path(__file__).parent / "static" / "fonts"
+from app.core.config import STATIC_DIR
+
+FONT_DIR = STATIC_DIR / "fonts"
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 MAX_FONT_SIZE = 200
 

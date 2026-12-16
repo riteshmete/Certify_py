@@ -57,7 +57,7 @@ The preview shows the longest name from the CSV, once checked, as it will look.
 The fonts are in `app/static/fonts`, with their licences (SIL Open Font License), so
 certificates look the same on every computer. They cover Latin letters only: names in
 Hindi, Marathi and other scripts don't display properly yet. To add a font, put its file
-there and add a line to `FONTS` in `app/design.py`.
+there and add a line to `FONTS` in `app/models/design.py`.
 
 ## Checking names and emails
 
@@ -148,7 +148,7 @@ To protect your Gemini and Groq quota, each visitor can only do so much:
 | Generate certificates | 10 | 200 | 5000 |
 
 Over Groq's daily limit, the app carries on without AI. Change the numbers in
-`app/limits.py`. Restarting the app resets the counts.
+`app/core/limits.py`. Restarting the app resets the counts.
 
 Visitors are told apart by IP address. If your host puts a proxy in front of the app, set
 `FORWARDED_ALLOW_IPS` to the proxy's address, or all visitors will share one limit.
@@ -193,24 +193,31 @@ Priya Patil,priya@example.com
 
 ```text
 app/
-  main.py            web app: /view, /save, /detect, input checks
-  people.py          reads names and emails from the CSV
-  design.py          the fonts, and where the name and QR code go
-  certificates.py    images, ZIP
-  limits.py          usage limits
-  mailer.py          emails a batch in the background
-  google.py          Google sign-in, sends email from the visitor's Gmail
-  ai.py              Gemini name detection, Groq name cleanup and email draft
-  database.py        saves certificate IDs in MySQL and who was emailed in MySQL
-  static/
-    index.html
-    style.css
-    script.js
-    fonts/           the font files and their licences
-    signed-in.js     closes the sign-in popup
+  main.py                starts the app and adds the routes
+  api/
+    deps.py              checks shared by several routes: usage limits, sign-in
+    routes/
+      pages.py           /view, /verify
+      certificates.py    /save, /detect, /people, /fonts
+      emails.py          /draft, /batches
+      auth.py            /auth/google
+  core/
+    config.py            where the project's files are
+    limits.py            usage limits
+  db/
+    database.py          saves certificate IDs, and who was emailed, in MySQL
+  models/
+    design.py            the fonts, and where the name and QR code go
+  services/
+    people.py            reads names and emails from the CSV
+    certificates.py      images, ZIP
+    ai.py                Gemini position and style, Groq name cleanup and email draft
+    google.py            Google sign-in, sends email from the visitor's Gmail
+    mailer.py            emails a batch in the background
+  static/                the page: HTML, CSS, JavaScript and fonts
 tests/
   test_app.py
-  test_email.py      uses a simulated Google, so it sends nothing
-  test_ai.py         uses simulated AI, so it costs nothing
+  test_email.py          uses a simulated Google, so it sends nothing
+  test_ai.py             uses simulated AI, so it costs nothing
   conftest.py
 ```

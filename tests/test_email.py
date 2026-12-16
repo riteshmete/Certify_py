@@ -12,8 +12,9 @@ import requests
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import database, google, mailer
+from app.db import database
 from app.main import app
+from app.services import google, mailer
 
 HOME = "http://localhost:8000"
 MESSAGE = {"subject": "For {name}", "message": "Hi {name}, well done!"}
