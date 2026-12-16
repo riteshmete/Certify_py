@@ -39,7 +39,7 @@ def people(*names):
 def test_page_and_static_files():
     page = client.get("/view")
     assert page.status_code == 200
-    assert "Generate Certificates" in page.text
+    assert "Generate certificates" in page.text
     assert client.get("/static/style.css").status_code == 200
     assert client.get("/static/script.js").status_code == 200
 
@@ -85,10 +85,18 @@ def test_rejects_upload_over_50_mb():
     assert save(template=b"0" * (50 * 1024 * 1024 + 1)).status_code == 413
 
 
-def test_home_redirects_to_form():
-    response = client.get("/", follow_redirects=False)
-    assert response.status_code == 307
-    assert response.headers["location"] == "/view"
+def test_home_page_leads_to_the_studio():
+    page = client.get("/")
+    assert page.status_code == 200
+    assert 'href="/view"' in page.text and 'href="/verify"' in page.text
+
+
+def test_verify_by_typing_the_id(fake_database):
+    assert "Verify a certificate" in client.get("/verify").text
+    fake_database["3F9A1C2B"] = "Priya <b>Patil"
+    page = client.get("/verify", params={"id": " 3f9a1c2b "})
+    assert "Genuine certificate" in page.text and "Priya &lt;b&gt;Patil" in page.text
+    assert "<script>" not in client.get("/verify/<script>").text
 
 
 def test_people_lists_the_csv_names():

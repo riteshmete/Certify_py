@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from app.api.layout import card_page
 from app.services import google
 
 router = APIRouter()
@@ -55,7 +56,4 @@ def google_logout(request: Request):
 def popup_page(message: str, status: int = 200) -> HTMLResponse:
     """A page for the sign-in popup. On success it tells the main page and closes itself."""
     script = '<script src="/static/signed-in.js"></script>' if status == 200 else ""
-    return HTMLResponse(f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Google sign-in</title>
-<link rel="stylesheet" href="/static/style.css"></head>
-<body><form><p>{html.escape(message)}</p></form>{script}</body></html>""", status)
+    return HTMLResponse(card_page("Google sign-in", f"<p>{html.escape(message)}</p>{script}", header=""), status)

@@ -21,7 +21,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
 
-Open http://localhost:8000/view
+Open http://localhost:8000. The home page leads to the studio (`/view`), where certificates are made
+in five steps, and to the page for checking a certificate (`/verify`).
 
 ## AI features (optional)
 
@@ -61,8 +62,8 @@ there and add a line to `FONTS` in `app/models/design.py`.
 
 ## Checking names and emails
 
-After choosing the CSV, click **Check names and emails** to see who will get a
-certificate. You can edit the table, and add or remove people; **Generate Certificates**
+After you choose the CSV, the page shows who will get a certificate. Click a person to see
+their name on the preview. You can edit the table, and add or remove people; **Generate certificates**
 uses exactly what is in it. Missing or wrong emails are shown in red. People with the
 same name get numbered files, for example `Priya_Patil_2_Certificate.png`.
 
@@ -166,7 +167,8 @@ Priya Patil,priya@example.com
 
 ## Endpoints
 
-- `GET /view` shows the form.
+- `GET /` shows the home page, and `GET /view` the studio.
+- `GET /verify` asks for a certificate ID.
 - `POST /save` takes `template`, `csv`, `nameX`, `nameY`, `fontSize`, and optionally `font`,
   `color` (`#rrggbb`), `nameWidth`, `qr` (with `qrX`, `qrY` and `qrSize`) and `people`
   (JSON, `[{"name": "...", "email": "..."}]`). It returns the ZIP, with the batch's ID in the
@@ -196,8 +198,9 @@ app/
   main.py                starts the app and adds the routes
   api/
     deps.py              checks shared by several routes: usage limits, sign-in
+    layout.py            the frame of the verify and sign-in pages
     routes/
-      pages.py           /view, /verify
+      pages.py           /, /view, /verify
       certificates.py    /save, /detect, /people, /fonts
       emails.py          /draft, /batches
       auth.py            /auth/google
@@ -214,7 +217,7 @@ app/
     ai.py                Gemini position and style, Groq name cleanup and email draft
     google.py            Google sign-in, sends email from the visitor's Gmail
     mailer.py            emails a batch in the background
-  static/                the page: HTML, CSS, JavaScript and fonts
+  static/                home.html, index.html (the studio), CSS, JavaScript and fonts
 tests/
   test_app.py
   test_email.py          uses a simulated Google, so it sends nothing

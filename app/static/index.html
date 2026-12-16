@@ -3,108 +3,196 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Certify</title>
+    <title>Certify studio</title>
+    <link rel="icon" href="/static/logo.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@500&display=swap">
     <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-    <form id="makeForm" novalidate>
-        <h1>Certify</h1>
-        <p>Upload a template and a CSV, then place the name on the preview.</p>
+<body class="studio">
+    <svg hidden>
+        <symbol id="i-check" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.6 14.6L6 12.2l1.4-1.4 3 3 6.2-6.2L18 9l-7.6 7.6Z"/></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
+        <symbol id="i-file" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 3H6v18h12V7l-4-4Zm0 0v4h4M9 13h6m-6 4h6"/></symbol>
+        <symbol id="i-sparkle" viewBox="0 0 24 24"><path fill="currentColor" d="m10 4 2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2L10 4Zm8.5-1 1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Zm0 12 .9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
+    </svg>
+    <header class="top">
+        <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="20" height="20">certify.</a>
+        <span class="tagline">Bulk certificate studio</span>
+        <nav aria-label="Main"><a href="/">Home</a><a href="/verify">Verify</a></nav>
+        <span class="aside">No account needed</span>
+    </header>
 
-        <label>Template <input type="file" name="template" id="template"></label>
-        <div id="design" hidden>
-            <canvas id="preview" role="img" aria-label="Preview of the certificate"></canvas>
-            <p id="hint"></p>
-            <button type="button" id="detect" class="small">Find position and style with AI</button>
-            <p id="status" role="status"></p>
-
-            <h2>Name</h2>
-            <div class="row">
-                <label>Font <select name="font" id="font"></select></label>
-                <label>Font size <input type="number" name="fontSize" id="fontSize" min="1" max="200"></label>
-                <label>Colour <input type="color" name="color" id="color" value="#000000"></label>
+    <main>
+        <section class="stage" aria-label="Live preview">
+            <div class="stage-head">
+                <h1>Live preview</h1>
+                <button type="button" id="pickTemplate" class="chip pick-template"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Drop or upload template</button>
+                <span id="sampleLabel"></span>
             </div>
-            <label>Space for the name (longer names are made smaller to fit)
-                <input type="range" name="nameWidth" id="nameWidth"></label>
-            <div class="row">
-                <label>X position <input type="number" name="nameX" id="nameX" min="0"></label>
-                <label>Y position <input type="number" name="nameY" id="nameY" min="0"></label>
+            <div class="desk" id="desk">
+                <button type="button" id="emptyStage" class="pick-template">
+                    <span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></span>
+                    <b>Drop or upload your template</b>
+                    <small>Drag and drop your certificate template here, or click to browse</small>
+                </button>
+                <div id="dropHere" hidden><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><b>Drop the template here</b><small>PNG or JPG</small></div>
+                <canvas id="preview" role="img" aria-label="Preview of the certificate" hidden></canvas>
             </div>
+            <p id="hint" class="note"></p>
+        </section>
 
-            <fieldset>
-                <legend>Add a QR code and ID to each certificate?</legend>
-                <label><input type="radio" name="qr" id="qrNo" value="false" checked> No</label>
-                <label><input type="radio" name="qr" id="qrYes" value="true"> Yes</label>
-            </fieldset>
-            <p id="qrNote"></p>
-            <div id="qrBox" hidden>
-                <label>QR code size <input type="range" name="qrSize" id="qrSize"></label>
-                <div class="row">
-                    <label>QR X position <input type="number" name="qrX" id="qrX" min="0"></label>
-                    <label>QR Y position <input type="number" name="qrY" id="qrY" min="0"></label>
+        <div class="panel">
+            <form id="makeForm" novalidate>
+                <section class="step">
+                    <h2><button type="button" class="step-head"><span class="number">(1)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">Template</span> <span class="summary"></span><span class="edit">Edit</span></button></h2>
+                    <div class="step-body">
+                        <div class="file">
+                            <input type="file" name="template" id="template" accept="image/*" aria-label="Certificate image">
+                            <svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>
+                            <span><b id="templateName">Choose a template image</b><small id="templateInfo">A blank certificate, PNG or JPG. Click or drop it here.</small></span>
+                            <span class="pick" id="templatePick">Browse</span>
+                        </div>
+                        <p id="templateStatus" class="note" role="status"></p>
+                        <button type="button" class="primary next" disabled>Continue</button>
+                    </div>
+                </section>
+
+                <section class="step">
+                    <h2><button type="button" class="step-head"><span class="number">(2)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">Name style</span> <span class="summary"></span><span class="edit">Edit</span></button></h2>
+                    <div class="step-body">
+                        <button type="button" id="detect" class="wide"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>Find position and style with AI</button>
+                        <p id="status" class="note" role="status"></p>
+                        <label>Font <select name="font" id="font"></select></label>
+                        <div class="row">
+                            <label>Font size <input type="number" name="fontSize" id="fontSize" min="1" max="200"></label>
+                            <label>Colour <span class="colour"><input type="color" name="color" id="color" value="#000000"><code id="colorCode"></code></span></label>
+                        </div>
+                        <label>Space for the name <output id="nameWidthLabel"></output>
+                            <input type="range" name="nameWidth" id="nameWidth"></label>
+                        <p class="note">Longer names are made smaller to fit.</p>
+                        <div class="row fine">
+                            <label>X position (px) <input type="number" name="nameX" id="nameX" min="0"></label>
+                            <label>Y position (px) <input type="number" name="nameY" id="nameY" min="0"></label>
+                        </div>
+                        <button type="button" class="primary next">Continue</button>
+                    </div>
+                </section>
+
+                <section class="step">
+                    <h2><button type="button" class="step-head"><span class="number">(3)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">QR code and ID</span> <span class="summary"></span><span class="edit">Edit</span></button></h2>
+                    <div class="step-body">
+                        <fieldset>
+                            <legend>Add a QR code and ID to each certificate?</legend>
+                            <div class="switch">
+                                <label><input type="radio" name="qr" id="qrNo" value="false" checked><span>No</span></label>
+                                <label><input type="radio" name="qr" id="qrYes" value="true"><span>Yes</span></label>
+                            </div>
+                        </fieldset>
+                        <p id="qrNote" class="note"></p>
+                        <div id="qrBox" hidden>
+                            <label>QR code size <output id="qrSizeLabel"></output>
+                                <input type="range" name="qrSize" id="qrSize"></label>
+                            <div class="row fine">
+                                <label>X position (px) <input type="number" name="qrX" id="qrX" min="0"></label>
+                                <label>Y position (px) <input type="number" name="qrY" id="qrY" min="0"></label>
+                            </div>
+                        </div>
+                        <button type="button" class="primary next">Continue</button>
+                    </div>
+                </section>
+
+                <section class="step">
+                    <h2><button type="button" class="step-head"><span class="number">(4)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">People</span> <span class="summary"></span><span class="edit">Edit</span></button></h2>
+                    <div class="step-body">
+                        <div class="file">
+                            <input type="file" name="csv" id="csv" accept=".csv,text/csv" aria-label="CSV file of people">
+                            <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                            <span><b id="csvName">Choose a CSV file</b><small>With a Name column, and an Email column if you want to email them.</small></span>
+                            <span class="pick" id="csvPick">Browse</span>
+                        </div>
+                        <p id="checkStatus" class="note" role="status"></p>
+                        <div id="peopleBox" hidden>
+                            <p id="peopleNote"></p>
+                            <div class="scroll">
+                                <table>
+                                    <thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
+                                    <tbody id="people"></tbody>
+                                </table>
+                            </div>
+                            <p class="note">Click a person to see their name on the certificate.</p>
+                            <button type="button" id="addPerson" class="link">+ Add person</button>
+                        </div>
+                        <button type="button" class="primary next" disabled>Continue</button>
+                    </div>
+                </section>
+
+                <section class="step">
+                    <h2><button type="button" class="step-head"><span class="number">(5)</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="title">Generate</span> <span class="summary"></span></button></h2>
+                    <div class="step-body">
+                        <div class="ready"><b>Ready to generate</b><p id="readyNote" class="note"></p></div>
+                    </div>
+                </section>
+
+                <div class="generate">
+                    <button type="button" id="generate" class="primary wide" disabled>Generate certificates</button>
+                    <p id="generateStatus" class="note" role="status"></p>
+                    <button type="button" id="emailAgain" class="wide" hidden>Email these certificates</button>
                 </div>
-            </div>
+            </form>
+
+            <form id="askForm" class="after" hidden>
+                <button type="button" class="link back">← Back to the design</button>
+                <p class="success"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Done. certificates.zip has been downloaded.</p>
+                <h2>Do you also want to email these certificates?</h2>
+                <p>They are sent from your own Gmail. You sign in with Google, and Certify can send
+                    emails for you. It can't read your inbox.</p>
+                <div class="row">
+                    <button type="button" id="noEmail">No, I'm done</button>
+                    <button type="button" id="signIn" class="primary">Yes, send from my Gmail</button>
+                </div>
+                <p id="signInStatus" role="status"></p>
+            </form>
+
+            <form id="emailForm" class="after" hidden>
+                <button type="button" class="link back">← Back to the design</button>
+                <h2>Email certificates</h2>
+                <p class="note">Sending from <b id="sender"></b> <button type="button" id="signOut" class="link">Sign out</button></p>
+                <p id="localWarning" class="warning" hidden>The QR codes on these certificates link to this computer,
+                    so they won't work for the people you email. Set SITE_URL in .env and generate again.</p>
+
+                <div class="row">
+                    <label>Event name <input id="event" placeholder="Python Workshop"></label>
+                    <label>Tone
+                        <select id="tone">
+                            <option value="friendly">Friendly</option>
+                            <option value="formal">Formal</option>
+                            <option value="enthusiastic">Enthusiastic</option>
+                        </select>
+                    </label>
+                </div>
+                <button type="button" id="draft" class="wide"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>Write message with AI</button>
+                <p id="draftStatus" class="note" role="status"></p>
+
+                <label>Subject <input name="subject" id="subject"></label>
+                <label>Message <textarea name="message" id="message" rows="8"></textarea></label>
+                <p class="note">{name} becomes each person's name.</p>
+                <div class="row">
+                    <button type="button" id="test">Send test to myself</button>
+                    <button id="send" class="primary">Send</button>
+                </div>
+                <p id="sendStatus" role="status"></p>
+                <progress id="progress" aria-label="Emails sent" hidden></progress>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Name</th><th>Email</th><th>Status</th></tr></thead>
+                        <tbody id="recipients"></tbody>
+                    </table>
+                </div>
+            </form>
         </div>
-
-        <label>CSV <input type="file" name="csv" id="csv"></label>
-        <button type="button" id="check" hidden>Check names and emails</button>
-        <div id="peopleBox" hidden>
-            <p id="peopleNote"></p>
-            <div class="scroll">
-                <table>
-                    <thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
-                    <tbody id="people"></tbody>
-                </table>
-            </div>
-            <button type="button" id="addPerson" class="small">Add person</button>
-        </div>
-
-        <button id="generate">Generate Certificates</button>
-        <p id="generateStatus" role="status"></p>
-    </form>
-
-    <form id="askForm" hidden>
-        <h2>Do you also want to email these certificates?</h2>
-        <p>They are sent from your own Gmail. You sign in with Google, and Certify can send
-            emails for you. It can't read your inbox.</p>
-        <div class="choices">
-            <button type="button" id="noEmail" class="small">No, I'm done</button>
-            <button type="button" id="signIn" class="small primary">Yes, send from my Gmail</button>
-        </div>
-        <p id="signInStatus" role="status"></p>
-    </form>
-
-    <form id="emailForm" hidden>
-        <h2>Email the certificates</h2>
-        <p>Sending from <b id="sender"></b> <button type="button" id="signOut" class="link">Sign out</button></p>
-        <p id="localWarning" class="warning" hidden>The QR codes on these certificates link to this computer,
-            so they won't work for the people you email. Set SITE_URL in .env and generate again.</p>
-
-        <label>Event name <input id="event" placeholder="Python Workshop"></label>
-        <label>Tone
-            <select id="tone">
-                <option>friendly</option>
-                <option>formal</option>
-                <option>enthusiastic</option>
-            </select>
-        </label>
-        <button type="button" id="draft" class="small">Write message with AI</button>
-        <p id="draftStatus" role="status"></p>
-
-        <label>Subject <input name="subject" id="subject"></label>
-        <label>Message ({name} becomes each person's name)
-            <textarea name="message" id="message" rows="9"></textarea>
-        </label>
-        <button type="button" id="test" class="small">Send test to myself</button>
-        <button id="send">Send</button>
-        <p id="sendStatus" role="status"></p>
-        <div class="scroll">
-            <table>
-                <thead><tr><th>Name</th><th>Email</th><th>Status</th></tr></thead>
-                <tbody id="recipients"></tbody>
-            </table>
-        </div>
-    </form>
+    </main>
     <script src="/static/script.js"></script>
 </body>
 </html>

@@ -1,12 +1,13 @@
-"""The pages people open: the form, and the one a QR code leads to."""
+"""The pages people open: home, the studio, and checking a certificate."""
 
 import html
 import os
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
+from app.api.layout import card_page
 from app.core.config import STATIC_DIR
 from app.db import database
 
@@ -15,7 +16,7 @@ router = APIRouter()
 
 @router.get("/")
 def home():
-    return RedirectResponse("/view")
+    return FileResponse(STATIC_DIR / "home.html")
 
 
 @router.get("/view")
@@ -25,6 +26,18 @@ def view(request: Request):
     if request.url.hostname == "127.0.0.1" and home.hostname == "localhost" and request.url.port == home.port:
         return RedirectResponse(f"{home.scheme}://{home.netloc}/view")
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@router.get("/verify", response_class=HTMLResponse)
+def verify_form(id: str = ""):
+    """Asks for a certificate's ID, for people who can't scan its QR code."""
+    if id.strip():
+        return RedirectResponse("/verify/" + quote(id.strip().upper(), safe=""))
+    return card_page("Verify a certificate", """<p class="number">Verification</p><h1>Verify a certificate</h1>
+<p class="note">Enter the 8-character ID printed below the certificate's QR code.</p>
+<form action="/verify"><label>Certificate ID
+<input name="id" required maxlength="20" autocomplete="off" placeholder="3F9A1C2B"></label>
+<button class="primary">Verify certificate</button></form>""")
 
 
 @router.get("/verify/{certificate_id}", response_class=HTMLResponse)
@@ -37,10 +50,11 @@ def verify(certificate_id: str):
         raise HTTPException(503, "The certificate database isn't available right now.")
     if found:
         name, issued = found
-        message = f"<h1>Genuine certificate</h1><p>Issued to <b>{html.escape(name)}</b> on {issued}.</p>"
+        message = f"""<span class="badge" aria-hidden="true">✓</span><h1>Genuine certificate</h1>
+<p>Issued to <b>{html.escape(name)}</b> on {issued}.</p>"""
     else:
-        message = "<h1>Not found</h1><p>No certificate with this ID was issued by Certify.</p>"
-    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Verify certificate</title>
-<link rel="stylesheet" href="/static/style.css"></head>
-<body><form>{message}<p>Certificate ID: {html.escape(certificate_id.upper())}</p></form></body></html>"""
+        message = """<span class="badge bad" aria-hidden="true">✕</span><h1>Not found</h1>
+<p>No certificate with this ID was issued by Certify.</p>"""
+    return card_page("Verify certificate", f"""{message}
+<p class="id">Certificate ID: {html.escape(certificate_id.upper())}</p>
+<a class="button" href="/verify">Verify another certificate</a>""")
