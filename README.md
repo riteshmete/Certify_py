@@ -20,7 +20,7 @@
 
 ## Features
 
-- **Live preview:** drag the name and QR code into place, and choose the font, size and colour.
+- **Live preview:** drag the name and QR code into place,  and choose the font, size and colour.
 - **Bulk generation:** up to 200 certificates at a time, downloaded as one ZIP. Long names shrink to fit.
 - **AI help:** Gemini suggests where the name goes and how it looks. Groq tidies names and drafts the email.
 - **Email from your own Gmail:** sign in with Google, send a test, follow the progress and retry failures.
